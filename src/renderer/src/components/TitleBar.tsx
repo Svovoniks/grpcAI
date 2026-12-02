@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ServerConfig, TabState } from '@shared/types'
 import { tabTitle } from '../model'
 
@@ -57,6 +57,24 @@ export function TitleBar({
   onClose,
   onNew
 }: Props) {
+  const tabsRef = useRef<HTMLDivElement>(null)
+
+  // A vertical mouse wheel scrolls the tab strip horizontally. React wheel handlers are
+  // passive, so a native listener is needed to call preventDefault.
+  useEffect(() => {
+    const el = tabsRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return
+      if (el.scrollWidth <= el.clientWidth) return
+      e.preventDefault()
+      const step = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY
+      el.scrollLeft += step
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
   return (
     <header className={`titlebar ${isMac ? 'mac' : ''}`}>
       <span className="brand">grpcAI</span>
@@ -71,7 +89,7 @@ export function TitleBar({
           <line x1="6" y1="1" x2="6" y2="13" stroke="currentColor" strokeWidth="1.5" />
         </svg>
       </button>
-      <div className="tabs">
+      <div className="tabs" ref={tabsRef}>
         {tabs.map((tab) => {
           const server = servers.find((s) => s.id === tab.serverId)
           const title = tabTitle(tab, server)
