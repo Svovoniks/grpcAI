@@ -37,11 +37,15 @@ function quote(text: string): string {
 }
 
 export function mcpSetup(info: AppInfo): { claude: string; codex: string; json: string } {
-  const command = [quote(info.mcp.command), ...info.mcp.args].join(' ')
+  const command = [info.mcp.command, ...info.mcp.args].map(quote).join(' ')
+  const env = Object.entries(info.mcp.env ?? {}).map(([k, v]) => quote(`${k}=${v}`))
+  const claudeEnv = env.map((e) => ` -e ${e}`).join('')
+  const codexEnv = env.map((e) => ` --env ${e}`).join('')
+  const entry = { command: info.mcp.command, args: info.mcp.args, ...(info.mcp.env ? { env: info.mcp.env } : {}) }
   return {
-    claude: `claude mcp add grpcai -- ${command}`,
-    codex: `codex mcp add grpcai -- ${command}`,
-    json: JSON.stringify({ mcpServers: { grpcai: { command: info.mcp.command, args: info.mcp.args } } }, null, 2)
+    claude: `claude mcp add grpcai${claudeEnv} -- ${command}`,
+    codex: `codex mcp add grpcai${codexEnv} -- ${command}`,
+    json: JSON.stringify({ mcpServers: { grpcai: entry } }, null, 2)
   }
 }
 

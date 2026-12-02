@@ -67,7 +67,7 @@ export interface AppInfo {
   packaged: boolean
   dataDir: string
   // How an agent starts the MCP server for this installation.
-  mcp: { command: string; args: string[] }
+  mcp: { command: string; args: string[]; env?: Record<string, string> }
 }
 
 export interface UpdateInfo {

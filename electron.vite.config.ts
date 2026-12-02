@@ -9,10 +9,12 @@ export default defineConfig({
     resolve: { alias: shared },
     build: {
       rolldownOptions: {
-        // mcp.js is also loaded on its own by the grpcai command line tool.
+        // mcp.js is also loaded on its own by the grpcai command line tool, and
+        // mcpServer.js is what the installed app gives agents to run in Node mode.
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
-          mcp: resolve(__dirname, 'src/main/mcp.ts')
+          mcp: resolve(__dirname, 'src/main/mcp.ts'),
+          mcpServer: resolve(__dirname, 'src/main/mcpServer.ts')
         }
       }
     }

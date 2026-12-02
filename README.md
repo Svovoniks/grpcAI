@@ -61,7 +61,7 @@ Run `grpcai help` for every option. Adding an address that already exists update
 
 ## MCP for AI agents
 
-The app serves MCP over stdio so agents can work in it next to you. Settings → Agents copies the setup command for Claude Code, Codex or a JSON config. The installed app runs the server itself (`/Applications/grpcAI.app/Contents/MacOS/grpcAI --mcp`); from a development checkout use the `grpcai` command:
+The app serves MCP over stdio so agents can work in it next to you. Settings → Agents copies the setup command for Claude Code, Codex or a JSON config. The installed app runs the server from its own binary in Node mode (`ELECTRON_RUN_AS_NODE=1`, script `out/main/mcpServer.js` inside the app). Older setups use `grpcAI --mcp`, which still works, but on macOS each such server counts as a running copy of the app: opening grpcAI then shows a dock icon without a window, and updates wait for it to quit. Re-add the server from Settings → Agents to switch. From a development checkout use the `grpcai` command:
 
 ```sh
 claude mcp add grpcai -- grpcai mcp

@@ -132,8 +132,15 @@ function registerIpc(): void {
     version: app.getVersion(),
     packaged: app.isPackaged,
     dataDir: app.getPath('userData'),
-    // The installed app serves MCP itself; a development checkout goes through the grpcai command.
-    mcp: app.isPackaged ? { command: process.execPath, args: ['--mcp'] } : { command: 'grpcai', args: ['mcp'] }
+    // The installed app serves MCP from its own binary in Node mode (see mcpServer.ts);
+    // a development checkout goes through the grpcai command.
+    mcp: app.isPackaged
+      ? {
+          command: process.execPath,
+          args: [path.join(__dirname, 'mcpServer.js'), controlSocketPath()],
+          env: { ELECTRON_RUN_AS_NODE: '1' }
+        }
+      : { command: 'grpcai', args: ['mcp'] }
   }))
   ipcMain.handle('app:copy', (_e, text: string) => clipboard.writeText(text))
   ipcMain.handle('app:open-data-dir', () => shell.openPath(app.getPath('userData')))
@@ -233,7 +240,8 @@ function startApp(): void {
 }
 
 // "grpcAI --mcp" runs the MCP server over stdio for an agent instead of the app
-// window; it forwards to the app the user has open.
+// window; it forwards to the app the user has open. Settings now offer mcpServer.js
+// in Node mode instead (see there why); this stays for existing agent configs.
 if (process.argv.includes('--mcp')) {
   app.dock?.hide()
   runMcpServer(controlSocketPath(), app.getVersion()).catch((e: Error) => {
