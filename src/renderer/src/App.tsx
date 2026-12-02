@@ -1,0 +1,621 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import type { AppInfo } from '@shared/settings'
+import type { AgentRequest, CallEvent, InboxCommand, KeyValue, ServerConfig, TabState, UiState, Workspace } from '@shared/types'
+import { CUSTOM_OPERATION } from '@shared/types'
+import { runTool, ToolError, type AgentContext } from './agent'
+import { RequestBar } from './components/RequestBar'
+import { RequestPane } from './components/RequestPane'
+import { ResponsePane } from './components/ResponsePane'
+import { ServerDialog } from './components/ServerDialog'
+import { Sidebar } from './components/Sidebar'
+import { SplitView } from './components/SplitView'
+import { SettingsModal, type SettingsSection } from './components/SettingsModal'
+import { TabDescription } from './components/TabDescription'
+import { TitleBar } from './components/TitleBar'
+import { UpdateModal } from './components/UpdateModal'
+import { useSettings } from './hooks/useSettings'
+import { useUpdater, type UpdateState } from './hooks/useUpdater'
+import type { ResponseState, SchemaState } from './model'
+import {
+  defaultGrpcBody,
+  defaultHttpDraft,
+  findMethod,
+  findOperation,
+  findService,
+  methodKey,
+  newId,
+  newTab,
+  serverLabel
+} from './model'
+
+// Identifies a server by where it points, ignoring case and trailing slashes.
+function targetKey(server: ServerConfig): string {
+  const raw = server.kind === 'grpc' ? server.address : server.baseUrl
+  return raw.trim().toLowerCase().replace(/\/+$/, '')
+}
+
+function applyEvent(state: ResponseState, ev: CallEvent): ResponseState {
+  switch (ev.type) {
+    case 'headers':
+      return { ...state, headers: [...state.headers, ...ev.entries] }
+    case 'message':
+      return { ...state, messages: [...state.messages, { body: ev.body, at: ev.at }] }
+    case 'end':
+      return {
+        ...state,
+        running: false,
+        end: {
+          ok: ev.ok,
+          code: ev.code,
+          codeName: ev.codeName,
+          message: ev.message,
+          trailers: ev.trailers,
+          durationMs: ev.durationMs
+        }
+      }
+  }
+}
+
+function firstService(state?: SchemaState): string | undefined {
+  if (state?.status !== 'ready') return undefined
+  if (state.schema.kind === 'grpc') return state.schema.services[0]?.fullName
+  return state.schema.groups[0]?.name ?? CUSTOM_OPERATION
+}
+
+function firstMethod(state: SchemaState | undefined, service: string): string | undefined {
+  if (state?.status !== 'ready') return undefined
+  if (state.schema.kind === 'grpc') return findService(state.schema, service)?.methods[0]?.name
+  const group = state.schema.groups.find((g) => g.name === service)
+  return group?.operations[0]?.id ?? CUSTOM_OPERATION
+}
+
+function updateStatusText(state: UpdateState): string {
+  switch (state.kind) {
+    case 'checking':
+      return 'Checking for updates…'
+    case 'uptodate':
+      return 'You have the latest version'
+    case 'available':
+      return `v${state.info.version} is available`
+    case 'downloading':
+      return `Downloading v${state.info.version}…`
+    case 'ready':
+      return `v${state.info.version} is downloaded; restart to install`
+    case 'error':
+      return `Update failed: ${state.message}`
+    default:
+      return ''
+  }
+}
+
+export function App() {
+  const { settings, loaded: settingsLoaded, update: updateSettings, reset: resetSettings } = useSettings()
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
+  const [appInfo, setAppInfo] = useState<AppInfo | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState<{ section?: SettingsSection } | null>(null)
+  const [showUpdate, setShowUpdate] = useState(false)
+  const updater = useUpdater({
+    ready: settingsLoaded && appInfo !== null,
+    packaged: Boolean(appInfo?.packaged),
+    autoUpdate: settings.autoUpdate,
+    skippedVersion: settings.skippedUpdate,
+    onOffer: () => setShowUpdate(true)
+  })
+  const [ws, setWs] = useState<Workspace | null>(null)
+  const [schemas, setSchemas] = useState<Record<string, SchemaState>>({})
+  const [responses, setResponses] = useState<Record<string, ResponseState>>({})
+  const [dialog, setDialog] = useState<{ server?: ServerConfig } | null>(null)
+  const [findMethodRequest, setFindMethodRequest] = useState(0)
+
+  // Synchronous mirrors of the state, so agent tools and event handlers always
+  // see the latest values without waiting for a render.
+  const wsRef = useRef<Workspace | null>(null)
+  const schemasRef = useRef<Record<string, SchemaState>>({})
+  const responsesRef = useRef<Record<string, ResponseState>>({})
+  const callTabs = useRef(new Map<string, string>())
+  const schemaLoads = useRef(new Map<string, number>())
+
+  const updateWs = useCallback((fn: (w: Workspace) => Workspace) => {
+    if (!wsRef.current) return
+    wsRef.current = fn(wsRef.current)
+    setWs(wsRef.current)
+  }, [])
+
+  const updateTab = useCallback(
+    (id: string, fn: (t: TabState) => TabState) =>
+      updateWs((w) => ({ ...w, tabs: w.tabs.map((t) => (t.id === id ? fn(t) : t)) })),
+    [updateWs]
+  )
+
+  const setSchema = (serverId: string, state: SchemaState | undefined) => {
+    const next = { ...schemasRef.current }
+    if (state) next[serverId] = state
+    else delete next[serverId]
+    schemasRef.current = next
+    setSchemas(next)
+  }
+
+  const setResponse = (tabId: string, state: ResponseState | undefined) => {
+    const next = { ...responsesRef.current }
+    if (state) next[tabId] = state
+    else delete next[tabId]
+    responsesRef.current = next
+    setResponses(next)
+  }
+
+  const loadSchema = useCallback(async (server: ServerConfig): Promise<SchemaState> => {
+    const seq = (schemaLoads.current.get(server.id) ?? 0) + 1
+    schemaLoads.current.set(server.id, seq)
+    setSchema(server.id, { status: 'loading' })
+    const res = await window.api.loadSchema(server)
+    const state: SchemaState = res.ok ? { status: 'ready', schema: res.schema } : { status: 'error', error: res.error }
+    // A newer load for the same server wins.
+    if (schemaLoads.current.get(server.id) === seq) setSchema(server.id, state)
+    return state
+  }, [])
+
+  useEffect(() => {
+    void window.api.appInfo().then(setAppInfo)
+  }, [])
+
+  useEffect(() => {
+    void Promise.all([window.api.loadWorkspace(), window.api.loadSettings()]).then(([loaded, prefs]) => {
+      let w = loaded
+      if (!prefs.restoreTabs) w = { ...w, tabs: [], activeTabId: undefined }
+      if (!w.tabs.length) {
+        const tab = newTab(prefs.newTabView)
+        w = { ...w, tabs: [tab], activeTabId: tab.id }
+      } else if (!w.tabs.some((t) => t.id === w.activeTabId)) {
+        w = { ...w, activeTabId: w.tabs[0].id }
+      }
+      wsRef.current = w
+      setWs(w)
+      for (const server of w.servers) void loadSchema(server)
+      void window.api.inboxReady()
+    })
+  }, [loadSchema])
+
+  useEffect(() => {
+    if (!ws) return
+    const timer = setTimeout(() => void window.api.saveWorkspace(ws), 300)
+    return () => clearTimeout(timer)
+  }, [ws])
+
+  useEffect(
+    () =>
+      window.api.onCallEvent((ev) => {
+        const tabId = callTabs.current.get(ev.callId)
+        if (!tabId) return
+        if (ev.type === 'end') callTabs.current.delete(ev.callId)
+        const current = responsesRef.current[tabId]
+        if (!current || current.callId !== ev.callId) return
+        setResponse(tabId, applyEvent(current, ev))
+      }),
+    []
+  )
+
+  const clearResponse = (tabId: string) => {
+    const previous = responsesRef.current[tabId]
+    if (!previous) return
+    if (previous.running) void window.api.cancelCall(previous.callId)
+    setResponse(tabId, undefined)
+  }
+
+  const activeTab = ws?.tabs.find((t) => t.id === ws.activeTabId)
+  const activeServer = ws?.servers.find((s) => s.id === activeTab?.serverId)
+  const activeSchema = activeServer ? schemas[activeServer.id] : undefined
+  const activeResponse = activeTab ? responses[activeTab.id] : undefined
+
+  const selectServer = (serverId: string, inNewTab: boolean) => {
+    const w = wsRef.current
+    if (!w) return
+    const state = schemasRef.current[serverId]
+    const service = firstService(state)
+    const method = service ? firstMethod(state, service) : undefined
+    const active = w.tabs.find((t) => t.id === w.activeTabId)
+    if (inNewTab || !active) {
+      const tab = { ...newTab(settingsRef.current.newTabView), serverId, service, method }
+      updateWs((x) => ({ ...x, tabs: [...x.tabs, tab], activeTabId: tab.id }))
+      return
+    }
+    if (active.serverId === serverId) return
+    clearResponse(active.id)
+    updateTab(active.id, (t) => ({ ...t, serverId, service, method }))
+  }
+
+  const selectService = (service: string) => {
+    if (!activeTab?.serverId || activeTab.service === service) return
+    const method = firstMethod(schemasRef.current[activeTab.serverId], service)
+    clearResponse(activeTab.id)
+    updateTab(activeTab.id, (t) => ({ ...t, service, method }))
+  }
+
+  // Tabs pointed at a server before its services loaded get its first service.
+  useEffect(() => {
+    if (!ws) return
+    const needsService = ws.tabs.some((t) => t.serverId && !t.service && firstService(schemas[t.serverId]))
+    if (!needsService) return
+    updateWs((w) => ({
+      ...w,
+      tabs: w.tabs.map((t) => {
+        if (!t.serverId || t.service) return t
+        const state = schemasRef.current[t.serverId]
+        const service = firstService(state)
+        return service ? { ...t, service, method: firstMethod(state, service) } : t
+      })
+    }))
+  }, [schemas, ws, updateWs])
+
+  const selectMethod = (method: string) => {
+    if (!activeTab) return
+    clearResponse(activeTab.id)
+    updateTab(activeTab.id, (t) => ({ ...t, method }))
+  }
+
+  const openNewTab = () => {
+    const tab = newTab(settingsRef.current.newTabView)
+    updateWs((w) => ({ ...w, tabs: [...w.tabs, tab], activeTabId: tab.id }))
+  }
+
+  const closeTab = (id: string) => {
+    clearResponse(id)
+    updateWs((w) => {
+      const index = w.tabs.findIndex((t) => t.id === id)
+      let tabs = w.tabs.filter((t) => t.id !== id)
+      if (!tabs.length) tabs = [newTab(settingsRef.current.newTabView)]
+      const activeTabId = w.activeTabId === id ? tabs[Math.min(index, tabs.length - 1)].id : w.activeTabId
+      return { ...w, tabs, activeTabId }
+    })
+  }
+
+  // Sends the request of any tab; returns an error message when it cannot start.
+  const startCall = (tab: TabState): string | null => {
+    const server = wsRef.current?.servers.find((s) => s.id === tab.serverId)
+    const state = server ? schemasRef.current[server.id] : undefined
+    if (!server) return 'The tab has no server.'
+    if (state?.status !== 'ready') return `${serverLabel(server)} has not loaded its services.`
+    if (!tab.service || !tab.method) return 'Pick a service and method first.'
+    const service = tab.service
+    const methodName = tab.method
+    const schema = state.schema
+
+    const metadata: KeyValue[] = tab.metadata.filter((m) => m.enabled && m.key.trim()).map(({ key, value }) => ({ key, value }))
+    const begin = () => {
+      const previous = responsesRef.current[tab.id]
+      if (previous?.running) void window.api.cancelCall(previous.callId)
+      const callId = newId()
+      callTabs.current.set(callId, tab.id)
+      setResponse(tab.id, { callId, running: true, startedAt: Date.now(), headers: [], messages: [] })
+      return callId
+    }
+
+    if (server.kind === 'grpc' && schema.kind === 'grpc') {
+      const method = findMethod(schema, service, methodName)
+      if (!method) return `Method ${methodName} is not in ${service}.`
+      const body = tab.drafts[methodKey(service, method.name)] ?? defaultGrpcBody(method)
+      const callId = begin()
+      void window.api.startGrpcCall({ callId, server, service, method: method.name, body, metadata })
+      return null
+    }
+    if (server.kind === 'http' && schema.kind === 'http') {
+      const op = methodName === CUSTOM_OPERATION ? undefined : findOperation(schema, service, methodName)
+      const draft = tab.httpDrafts[methodKey(service, methodName)] ?? defaultHttpDraft(op)
+      const pathParams: Record<string, string> = {}
+      const query: KeyValue[] = []
+      const headers = [...metadata]
+      for (const p of op?.params ?? []) {
+        const value = draft.params[p.name] ?? ''
+        if (p.in === 'path') pathParams[p.name] = value
+        else if (value !== '') (p.in === 'query' ? query : headers).push({ key: p.name, value })
+      }
+      const callId = begin()
+      void window.api.startHttpCall({ callId, server, method: draft.method, path: draft.path, pathParams, query, headers, body: draft.body })
+      return null
+    }
+    return 'The server and its loaded schema do not match; reload the server.'
+  }
+
+  const send = () => {
+    if (activeTab) startCall(activeTab)
+  }
+
+  const cancel = () => {
+    if (activeResponse?.running) void window.api.cancelCall(activeResponse.callId)
+  }
+
+  const putServer = (server: ServerConfig) =>
+    updateWs((w) => {
+      const exists = w.servers.some((s) => s.id === server.id)
+      return { ...w, servers: exists ? w.servers.map((s) => (s.id === server.id ? server : s)) : [...w.servers, server] }
+    })
+
+  const saveServer = (server: ServerConfig) => {
+    putServer(server)
+    setDialog(null)
+    void loadSchema(server)
+  }
+
+  const removeServer = (serverId: string) => {
+    updateWs((w) => ({
+      ...w,
+      servers: w.servers.filter((s) => s.id !== serverId),
+      tabs: w.tabs.map((t) => (t.serverId === serverId ? { ...t, serverId: undefined, service: undefined, method: undefined } : t))
+    }))
+    setSchema(serverId, undefined)
+  }
+
+  const deleteServer = (server: ServerConfig) => {
+    if (!window.confirm(`Remove ${serverLabel(server)}? Tabs using it are kept but lose their target.`)) return
+    removeServer(server.id)
+    setDialog(null)
+  }
+
+  // Server changes queued by the grpcai command line tool.
+  const applyInboxCommand = (command: InboxCommand) => {
+    const w = wsRef.current
+    if (!w) return
+    if (command.action === 'remove') {
+      const m = command.match
+      const found = w.servers.find((s) => s.id === m || s.name === m || (s.kind === 'grpc' ? s.address : s.baseUrl) === m)
+      if (found) removeServer(found.id)
+      return
+    }
+    // Adding an address that already exists updates that server.
+    const incoming = command.server
+    const existing = w.servers.find((s) => s.kind === incoming.kind && targetKey(s) === targetKey(incoming))
+    const server: ServerConfig = existing ? { ...incoming, id: existing.id } : incoming
+    putServer(server)
+    // Point an empty active tab at the new server so it is ready to use.
+    updateWs((x) => ({ ...x, tabs: x.tabs.map((t) => (t.id === x.activeTabId && !t.serverId ? { ...t, serverId: server.id } : t)) }))
+    void loadSchema(server)
+  }
+
+  const agentContext: AgentContext = {
+    getWorkspace: () => wsRef.current!,
+    getSettings: () => settingsRef.current,
+    getSchema: (serverId) => schemasRef.current[serverId],
+    loadSchema,
+    getResponse: (tabId) => responsesRef.current[tabId],
+    saveServer: putServer,
+    putTab: (tab, focus) =>
+      updateWs((w) => {
+        const exists = w.tabs.some((t) => t.id === tab.id)
+        const tabs = exists ? w.tabs.map((t) => (t.id === tab.id ? tab : t)) : [...w.tabs, tab]
+        return { ...w, tabs, activeTabId: focus ? tab.id : w.activeTabId }
+      }),
+    closeTab,
+    startCall
+  }
+
+  const handleAgentRequest = async (request: AgentRequest) => {
+    try {
+      if (!wsRef.current) throw new ToolError('grpcAI is still starting')
+      const result = await runTool(agentContext, request.tool, request.args)
+      await window.api.respondAgent({ id: request.id, ok: true, result })
+    } catch (e) {
+      const message = e instanceof ToolError ? e.message : `Internal error: ${(e as Error).message}`
+      await window.api.respondAgent({ id: request.id, ok: false, error: message })
+    }
+  }
+
+  const updateUi = (patch: Partial<UiState>) => updateWs((w) => ({ ...w, ui: { ...w.ui, ...patch } }))
+  const toggleSidebar = () => updateWs((w) => ({ ...w, ui: { ...w.ui, sidebarCollapsed: !w.ui?.sidebarCollapsed } }))
+
+  // Menu, keyboard, CLI and agent handlers always call the latest closures.
+  const actions = useRef({
+    applyInboxCommand,
+    handleAgentRequest,
+    send,
+    cancel,
+    openNewTab,
+    closeActive: () => {},
+    addServer: () => {},
+    toggleSidebar,
+    findMethod: () => {},
+    openSettings: () => {},
+    checkUpdates: () => {}
+  })
+  actions.current = {
+    applyInboxCommand,
+    handleAgentRequest,
+    send,
+    cancel,
+    openNewTab,
+    closeActive: () => activeTab && closeTab(activeTab.id),
+    addServer: () => setDialog({}),
+    toggleSidebar,
+    findMethod: () => setFindMethodRequest((n) => n + 1),
+    openSettings: () => setSettingsOpen({}),
+    checkUpdates: () => {
+      setSettingsOpen({ section: 'about' })
+      void updater.check(true)
+    }
+  }
+
+  useEffect(
+    () =>
+      window.api.onMenuCommand((command) => {
+        if (command === 'new-tab') actions.current.openNewTab()
+        else if (command === 'close-tab') actions.current.closeActive()
+        else if (command === 'add-server') actions.current.addServer()
+        else if (command === 'toggle-sidebar') actions.current.toggleSidebar()
+        else if (command === 'find-method') actions.current.findMethod()
+        else if (command === 'open-settings') actions.current.openSettings()
+        else if (command === 'check-updates') actions.current.checkUpdates()
+      }),
+    []
+  )
+
+  useEffect(() => window.api.onInboxCommand((command) => actions.current.applyInboxCommand(command)), [])
+  useEffect(() => window.api.onAgentRequest((request) => void actions.current.handleAgentRequest(request)), [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+        e.preventDefault()
+        actions.current.send()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const runningTabs = useMemo(
+    () => new Set(Object.entries(responses).filter(([, r]) => r.running).map(([id]) => id)),
+    [responses]
+  )
+
+  if (!ws) return <div className="app loading" />
+
+  let content: JSX.Element
+  if (!activeTab || !activeServer) {
+    content = (
+      <div className="placeholder">
+        {ws.servers.length === 0 ? (
+          <>
+            <p>Add a gRPC or HTTP server to get started.</p>
+            <button className="btn primary" onClick={() => setDialog({})}>
+              Add server
+            </button>
+          </>
+        ) : (
+          <p>Pick a server in the sidebar.</p>
+        )}
+      </div>
+    )
+  } else if (!activeSchema || activeSchema.status === 'loading') {
+    content = (
+      <div className="placeholder">
+        <span className="spinner" /> Loading services from {serverLabel(activeServer)}…
+      </div>
+    )
+  } else if (activeSchema.status === 'error') {
+    content = (
+      <div className="placeholder">
+        <div className="error-box">{activeSchema.error}</div>
+        <button className="btn" onClick={() => void loadSchema(activeServer)}>
+          Retry
+        </button>
+      </div>
+    )
+  } else {
+    const schema = activeSchema.schema
+    const streaming =
+      schema.kind === 'grpc' && Boolean(findMethod(schema, activeTab.service, activeTab.method)?.serverStreaming)
+    content = (
+      <>
+        <RequestBar
+          tab={activeTab}
+          server={activeServer}
+          schema={schema}
+          running={Boolean(activeResponse?.running)}
+          findMethodRequest={findMethodRequest}
+          onSelectService={selectService}
+          onSelectMethod={selectMethod}
+          onSend={send}
+          onCancel={cancel}
+        />
+        {activeTab.description && (
+          <TabDescription
+            key={activeTab.id}
+            description={activeTab.description}
+            byAgent={activeTab.createdBy === 'agent'}
+            onChange={(description) => updateTab(activeTab.id, (t) => ({ ...t, description: description || undefined }))}
+          />
+        )}
+        {schema.warnings.length > 0 && (
+          <div className="warning-bar" title={schema.warnings.join('\n')}>
+            {schema.warnings.length} warning{schema.warnings.length > 1 ? 's' : ''} while loading services: {schema.warnings[0]}
+          </div>
+        )}
+        <SplitView
+          ratio={ws.ui?.splitRatio ?? 0.5}
+          onChange={(splitRatio) => updateUi({ splitRatio })}
+          left={
+            <RequestPane
+              key={activeTab.id}
+              tab={activeTab}
+              server={activeServer}
+              schema={schema}
+              onUpdate={(fn) => updateTab(activeTab.id, fn)}
+            />
+          }
+          right={<ResponsePane response={activeResponse} streaming={streaming} onCancel={cancel} />}
+        />
+      </>
+    )
+  }
+
+  return (
+    <div className="app">
+      <TitleBar
+        tabs={ws.tabs}
+        activeTabId={ws.activeTabId}
+        servers={ws.servers}
+        runningTabs={runningTabs}
+        sidebarCollapsed={Boolean(ws.ui?.sidebarCollapsed)}
+        onToggleSidebar={toggleSidebar}
+        onActivate={(id) => updateWs((w) => ({ ...w, activeTabId: id }))}
+        onRename={(id, title) => updateTab(id, (t) => ({ ...t, title: title || undefined }))}
+        onClose={closeTab}
+        onNew={openNewTab}
+      />
+      <div className={`main ${ws.ui?.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+        {!ws.ui?.sidebarCollapsed && (
+          <Sidebar
+            servers={ws.servers}
+            schemas={schemas}
+            selectedServerId={activeTab?.serverId}
+            onSelect={selectServer}
+            onAddServer={() => setDialog({})}
+            onEditServer={(server) => setDialog({ server })}
+            onReload={(server) => void loadSchema(server)}
+            onOpenSettings={() => setSettingsOpen({})}
+          />
+        )}
+        <div className="workspace">{content}</div>
+      </div>
+      {settingsOpen && (
+        <SettingsModal
+          settings={settings}
+          info={appInfo}
+          initialSection={settingsOpen.section}
+          updateStatus={updateStatusText(updater.state)}
+          checkingUpdate={updater.state.kind === 'checking'}
+          updateReady={updater.state.kind === 'ready'}
+          onChange={updateSettings}
+          onReset={resetSettings}
+          onCheckUpdate={() => void updater.check(true)}
+          onRestart={updater.restart}
+          onClose={() => setSettingsOpen(null)}
+        />
+      )}
+      {showUpdate && (
+        <UpdateModal
+          state={updater.state}
+          onInstall={() => void updater.install()}
+          onRestart={updater.restart}
+          onLater={() => {
+            setShowUpdate(false)
+            updater.dismiss()
+          }}
+          onSkip={(version) => {
+            updateSettings({ skippedUpdate: version })
+            setShowUpdate(false)
+            updater.dismiss()
+          }}
+        />
+      )}
+      {dialog && (
+        <ServerDialog
+          defaultTimeoutMs={settings.defaultTimeoutSecs * 1000}
+          initial={dialog.server}
+          onSave={saveServer}
+          onDelete={dialog.server ? () => deleteServer(dialog.server!) : undefined}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </div>
+  )
+}

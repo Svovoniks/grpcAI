@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package demo.v1;
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/wrappers.proto";
+import "google/protobuf/struct.proto";
+import "google/protobuf/any.proto";
+import "google/protobuf/field_mask.proto";
+import "google/api/annotations.proto";
+import "client.proto";
+
+// Test service used by the integration tests.
+service DemoService {
+  rpc Echo(EchoRequest) returns (EchoRequest) {
+    option (google.api.http) = { post: "/v1/echo" body: "*" };
+  }
+  rpc Count(CountRequest) returns (stream CountReply);
+  rpc Sum(stream CountReply) returns (CountRequest);
+  rpc Chat(stream CountReply) returns (stream CountReply);
+  rpc Fail(EchoRequest) returns (EchoRequest);
+  rpc Wrap(Wrapped) returns (Wrapped);
+}
+
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  COLOR_RED = 1;
+  COLOR_BLUE = 2;
+}
+
+message Inner {
+  string label = 1;
+  repeated int32 numbers = 2;
+}
+
+message EchoRequest {
+  string name = 1;
+  int64 big = 2;
+  uint32 small = 3;
+  double ratio = 4;
+  bool flag = 5;
+  bytes blob = 6;
+  Color color = 7;
+  Inner inner = 8;
+  repeated Inner items = 9;
+  map<string, int32> counts = 10;
+  map<int32, Inner> by_id = 11;
+  oneof choice {
+    string text = 12;
+    Inner nested = 13;
+  }
+  optional string nickname = 14;
+  google.protobuf.Timestamp at = 15;
+  google.protobuf.Duration wait = 16;
+  google.protobuf.Int64Value maybe_big = 17;
+  google.protobuf.StringValue maybe_text = 18;
+  google.protobuf.Struct extra = 19;
+  google.protobuf.Value any_value = 20;
+  google.protobuf.Any packed = 21;
+  google.protobuf.FieldMask mask = 22;
+  repeated Color colors = 23;
+}
+
+message Wrapped {
+  demo.client.Shared shared = 1;
+}
+
+message CountRequest {
+  int32 n = 1;
+}
+
+message CountReply {
+  int32 i = 1;
+}

@@ -1,0 +1,9 @@
+syntax = "proto3";
+package standalone.v1;
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+service Pinger {
+  rpc Ping(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (google.api.http) = { get: "/v1/ping" };
+  }
+}

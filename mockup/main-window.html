@@ -1,0 +1,151 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>grpcAI - main window mockup</title>
+<style>
+  :root {
+    --bg: var(--background, #0d0e12);
+    --fg: var(--foreground, #e6e7eb);
+    --mut: var(--muted-foreground, #8b8f9c);
+    --panel: var(--card, #15171d);
+    --line: var(--border, #2a2e38);
+    --pri: var(--primary, #7c8cff);
+    --pri-fg: var(--primary-foreground, #0d0e12);
+    --ok: var(--success, #3fb950);
+    --c-key: var(--chart-5, #58a6ff);
+    --c-str: var(--chart-2, #3fb950);
+    --c-num: var(--chart-3, #d29922);
+    --mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+    --sans: var(--font-sans, -apple-system, "Inter", system-ui, sans-serif);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--sans); color: var(--fg); }
+  .stage { width: 900px; }
+  .win { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg); font-size: 13px; }
+
+  .titlebar { height: 40px; display: flex; align-items: center; gap: 14px; padding: 0 14px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  .lights { display: flex; gap: 7px; }
+  .lights i { width: 11px; height: 11px; border-radius: 50%; display: block; background: var(--line); }
+  .brand { font-weight: 600; }
+  .grow { flex: 1; }
+  .env { color: var(--mut); }
+  .env b { color: var(--fg); font-weight: 500; }
+
+  .body { display: grid; grid-template-columns: 210px 1fr; height: 500px; }
+
+  .side { border-right: 1px solid var(--line); background: var(--panel); padding: 12px 8px; display: flex; flex-direction: column; }
+  .search { margin: 0 4px 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--mut); }
+  .srv { padding: 4px 8px; color: var(--mut); font-size: 11.5px; }
+  .svc { padding: 5px 8px; font-weight: 500; }
+  .svc .c { color: var(--mut); display: inline-block; width: 12px; }
+  .m { padding: 5px 8px 5px 26px; border-radius: 6px; display: flex; justify-content: space-between; }
+  .m.sel { background: color-mix(in srgb, var(--pri) 18%, transparent); }
+  .m .st { color: var(--mut); font-size: 11px; }
+  .gap { height: 12px; }
+  .add { margin-top: auto; padding: 6px 8px; color: var(--mut); }
+
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .reqline { display: flex; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .field { border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; font-family: var(--mono); font-size: 12.5px; background: var(--panel); white-space: nowrap; }
+  .field.grow { overflow: hidden; text-overflow: ellipsis; }
+  .mut { color: var(--mut); }
+  .send { background: var(--pri); color: var(--pri-fg); font-weight: 600; padding: 7px 18px; border-radius: 6px; }
+
+  .split { flex: 1; display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+  .pane { padding: 14px 16px; min-width: 0; }
+  .pane + .pane { border-left: 1px solid var(--line); }
+  .ptabs { display: flex; gap: 16px; margin-bottom: 14px; color: var(--mut); }
+  .ptabs .on { color: var(--fg); font-weight: 500; }
+  .ptabs .r { margin-left: auto; }
+
+  .row { margin-bottom: 11px; }
+  .lbl { font-family: var(--mono); font-size: 12px; margin-bottom: 4px; display: flex; justify-content: space-between; }
+  .lbl span { color: var(--mut); font-size: 11px; }
+  .in { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-family: var(--mono); font-size: 12.5px; background: var(--panel); }
+  .in.empty { color: var(--mut); }
+  .collapsed { font-family: var(--mono); font-size: 12px; color: var(--mut); padding: 4px 0; }
+
+  .ok { color: var(--ok); font-weight: 600; }
+  pre { margin: 0; font-family: var(--mono); font-size: 12.5px; line-height: 1.6; }
+  .k { color: var(--c-key); } .s { color: var(--c-str); } .n { color: var(--c-num); }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+<div class="win">
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="brand">grpcAI</div>
+    <div class="grow"></div>
+    <div class="env">env: <b>stg ▾</b></div>
+  </div>
+
+  <div class="body">
+    <aside class="side">
+      <div class="search">Search methods</div>
+      <div class="srv">wallet-api:50051</div>
+      <div class="svc"><span class="c">▾</span>WalletService</div>
+      <div class="m sel">GetWallet</div>
+      <div class="m">CreateWallet</div>
+      <div class="m">WatchBalance <span class="st">stream</span></div>
+      <div class="svc"><span class="c">▸</span>TransferService</div>
+      <div class="gap"></div>
+      <div class="srv">users-api (HTTP)</div>
+      <div class="svc"><span class="c">▸</span>/v1/users</div>
+      <div class="add">+ Add server</div>
+    </aside>
+
+    <section class="main">
+      <div class="reqline">
+        <div class="field grow"><span class="mut">wallet-api:50051 /</span> WalletService.GetWallet</div>
+        <div class="send">Send</div>
+      </div>
+
+      <div class="split">
+        <div class="pane">
+          <div class="ptabs"><span class="on">Request</span><span>Metadata</span><span class="r">Form · JSON</span></div>
+          <div class="row">
+            <div class="lbl">wallet_id <span>string</span></div>
+            <div class="in">wlt_8f2c1a9e</div>
+          </div>
+          <div class="row">
+            <div class="lbl">currency <span>enum</span></div>
+            <div class="in">CURRENCY_RUB ▾</div>
+          </div>
+          <div class="row">
+            <div class="lbl">page_token <span>string</span></div>
+            <div class="in empty">not set</div>
+          </div>
+          <div class="collapsed">▸ history_filter</div>
+        </div>
+
+        <div class="pane">
+          <div class="ptabs"><span class="on">Response</span><span>Headers</span><span class="r"><span class="ok">OK</span> · 38 ms</span></div>
+<pre>{
+  <span class="k">"wallet"</span>: {
+    <span class="k">"id"</span>: <span class="s">"wlt_8f2c1a9e"</span>,
+    <span class="k">"balance"</span>: {
+      <span class="k">"units"</span>: <span class="s">"15420"</span>,
+      <span class="k">"nanos"</span>: <span class="n">500000000</span>,
+      <span class="k">"currency"</span>: <span class="s">"CURRENCY_RUB"</span>
+    },
+    <span class="k">"status"</span>: <span class="s">"ACTIVE"</span>
+  }
+}</pre>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</div>
+<script>
+  function fit() {
+    var s = Math.min(1, document.body.clientWidth / 900);
+    document.getElementById('stage').style.zoom = s;
+  }
+  fit();
+  window.addEventListener('resize', fit);
+</script>
+</body>
+</html>

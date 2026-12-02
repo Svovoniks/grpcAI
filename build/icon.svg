@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <!-- colors follow the gRPC logo: muted teal ground, bright teal arrowheads -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#52807f"/>
+      <stop offset="1" stop-color="#2c5356"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b9f3ec"/>
+      <stop offset="1" stop-color="#1fc2b6"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#0d2b2c" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <!-- body on the macOS icon grid: 824 px square, 100 px margin -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)" filter="url(#shadow)"/>
+  <rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="#fff" stroke-opacity="0.14" stroke-width="3"/>
+
+  <g transform="translate(0 56)">
+  <!-- double arrow in the style of the gRPC mark: two tone teal chevrons, white shaft -->
+  <g filter="url(#soft)">
+    <g id="head">
+      <polygon fill="#3fd3c6" points="196,580 316,460 412,460 292,580"/>
+      <polygon fill="#00a9a3" points="196,580 292,580 412,700 316,700"/>
+    </g>
+    <use href="#head" transform="translate(1024 0) scale(-1 1)"/>
+    <g fill="none" stroke="#fff" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M352 580 H672"/>
+      <path d="M404 528 L352 580 L404 632"/>
+      <path d="M620 528 L672 580 L620 632"/>
+    </g>
+  </g>
+
+  <!-- agent sparkle -->
+  <g filter="url(#soft)">
+    <path fill="url(#spark)" d="M512 196 Q524 300 628 312 Q524 324 512 428 Q500 324 396 312 Q500 300 512 196 Z"/>
+    <path fill="#b9f3ec" d="M690 232 Q694 266 726 270 Q694 274 690 308 Q686 274 654 270 Q686 266 690 232 Z"/>
+  </g>
+  </g>
+</svg>

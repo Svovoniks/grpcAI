@@ -1,0 +1,53 @@
+# Packaging for releases (see "Releases" in the README).
+appId: com.svovoniks.grpcai
+productName: grpcAI
+copyright: Copyright © grpcAI contributors
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+# Only the main process dependencies ship; the UI is bundled into out/renderer.
+asar: true
+# Generated from build/icon.svg by npm run icon.
+icon: build/icon.png
+afterPack: build/afterPack.cjs
+
+mac:
+  category: public.app-category.developer-tools
+  icon: build/icon.icns
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    # The updater installs from the zip.
+    - target: zip
+      arch: [arm64, x64]
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+  # Signing happens in build/afterPack.cjs with a fixed self-signed certificate.
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: ${productName}-${version}-win-${arch}.${ext}
+
+nsis:
+  oneClick: true
+  perMachine: false
+
+linux:
+  category: Development
+  target:
+    - target: AppImage
+      arch: [x64]
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}
+
+# The app reads latest*.yml from the latest published release, so a draft that is
+# still being filled by CI is never offered as an update.
+publish:
+  provider: generic
+  url: https://github.com/Svovoniks/grpcAI/releases/latest/download

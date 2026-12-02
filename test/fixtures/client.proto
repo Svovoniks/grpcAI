@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package demo.client;
+
+// A dependency's client proto: its service is not served by the demo server.
+service OtherService {
+  rpc Get(Shared) returns (Shared);
+}
+
+message Shared {
+  string id = 1;
+}
