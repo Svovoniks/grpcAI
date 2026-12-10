@@ -1,5 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
 import type { FieldInfo, GrpcSchema, MethodInfo } from '@shared/types'
+import { Select } from './Select'
 import {
   WKT_JSON_TYPES,
   WRAPPER_SCALARS,
@@ -223,14 +224,12 @@ function OneofRow({
         <span className="field-name">{name}</span>
         <span className="field-type">oneof</span>
       </div>
-      <select className="input" value={active?.name ?? ''} onChange={(e) => select(e.target.value)}>
-        <option value="">not set</option>
-        {members.map((f) => (
-          <option key={f.name} value={f.name}>
-            {f.name} ({fieldTypeLabel(f)})
-          </option>
-        ))}
-      </select>
+      <Select
+        searchable
+        value={active?.name ?? ''}
+        options={[{ value: '', label: 'not set' }, ...members.map((f) => ({ value: f.name, label: `${f.name} (${fieldTypeLabel(f)})` }))]}
+        onChange={select}
+      />
       {active && (
         <div className="nested">
           <ValueEditor
@@ -306,14 +305,12 @@ function ValueEditor({ field, schema, value, onChange }: FieldRowProps) {
     const values = schema.enums[field.typeName!]?.values ?? []
     const current = typeof value === 'number' ? (values.find((v) => v.number === value)?.name ?? String(value)) : String(value ?? '')
     return (
-      <select className="input" value={current} onChange={(e) => onChange(e.target.value)}>
-        {values.map((v) => (
-          <option key={v.name} value={v.name}>
-            {v.name}
-          </option>
-        ))}
-        {!values.some((v) => v.name === current) && <option value={current}>{current}</option>}
-      </select>
+      <Select
+        searchable
+        value={current}
+        options={[...values.map((v) => ({ value: v.name })), ...(values.some((v) => v.name === current) ? [] : [{ value: current }])]}
+        onChange={onChange}
+      />
     )
   }
   if (field.kind === 'scalar') {

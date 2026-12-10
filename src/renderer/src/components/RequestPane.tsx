@@ -4,6 +4,7 @@ import { CUSTOM_OPERATION } from '@shared/types'
 import { defaultGrpcBody, defaultHttpDraft, findMethod, findOperation, methodKey } from '../model'
 import { JsonEditor } from './JsonEditor'
 import { KeyValueEditor } from './KeyValueEditor'
+import { Select } from './Select'
 import { RequestForm } from './MessageForm'
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
@@ -102,11 +103,12 @@ function HttpRequest({ tab, schema, onUpdate }: { tab: TabState; schema: HttpSch
         </div>
       ) : (
         <div className="input-row">
-          <select className="input method-select" value={draft.method} onChange={(e) => update({ method: e.target.value })}>
-            {HTTP_METHODS.map((m) => (
-              <option key={m}>{m}</option>
-            ))}
-          </select>
+          <Select
+            className="method-select"
+            value={draft.method}
+            options={HTTP_METHODS.map((m) => ({ value: m }))}
+            onChange={(method) => update({ method })}
+          />
           <input
             className="input mono"
             value={draft.path}

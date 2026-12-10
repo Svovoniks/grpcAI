@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Select } from './Select'
 import {
   DEFAULT_SETTINGS,
   FONT_SIZE_OPTIONS,
@@ -315,18 +316,13 @@ export function SettingsModal(props: Props) {
         )
       case 'select':
         return (
-          <select
-            className="input settings-select"
+          <Select
+            className="settings-select"
             aria-label={row.label}
             value={String(settings[c.key])}
-            onChange={(e) => onChange({ [c.key]: c.numeric ? Number(e.target.value) : e.target.value } as Partial<Settings>)}
-          >
-            {c.options.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+            options={c.options.map((o) => ({ value: String(o.value), label: o.label }))}
+            onChange={(v) => onChange({ [c.key]: c.numeric ? Number(v) : v } as Partial<Settings>)}
+          />
         )
       case 'button': {
         if (row.id === 'version' && props.updateReady) {
