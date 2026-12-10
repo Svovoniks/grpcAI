@@ -767,10 +767,6 @@ textarea.input {
   border-bottom: 1px solid var(--line);
 }
 
-.request-bar:has(+ .tab-description) {
-  border-bottom: none;
-}
-
 /* ---------- panes ---------- */
 
 .pane {
@@ -1359,38 +1355,61 @@ textarea.input {
 }
 
 .tab-description {
+  flex: none;
+  margin: 2px 14px 10px;
+  padding: 8px 12px 9px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.tab-description.by-agent {
+  border-left-color: var(--j-lit);
+}
+
+.tab-description-head {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 0 14px 10px;
-  margin-top: -2px;
-  border-bottom: 1px solid var(--line);
-}
-
-.tab-description .agent-mark {
-  margin-top: 3px;
-}
-
-.description-text {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--muted);
+}
+
+.tab-description.by-agent .tab-description-head {
+  color: var(--j-lit);
+}
+
+.tab-description-toggle {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.tab-description-text {
   font-size: 12.5px;
-  line-height: 1.45;
+  line-height: 1.5;
+  color: var(--fg);
   white-space: pre-wrap;
   word-break: break-word;
+  user-select: text;
   cursor: text;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 
-.description-text:hover {
-  color: var(--fg);
-}
-
-.description-input {
-  flex: 1;
-  font-size: 12.5px;
-  min-height: 28px;
+.tab-description-text.expanded {
+  display: block;
+  max-height: 40vh;
+  overflow-y: auto;
 }
 
 /* ---------- settings window ---------- */

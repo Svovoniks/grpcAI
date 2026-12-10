@@ -5,6 +5,7 @@ import { defaultGrpcBody, defaultHttpDraft, findMethod, findOperation, methodKey
 import { JsonEditor } from './JsonEditor'
 import { KeyValueEditor } from './KeyValueEditor'
 import { Select } from './Select'
+import { TabDescription } from './TabDescription'
 import { RequestForm } from './MessageForm'
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
@@ -44,6 +45,7 @@ export function RequestPane({ tab, server, schema, onUpdate }: Props) {
           </span>
         )}
       </div>
+      {tab.description && <TabDescription description={tab.description} byAgent={tab.createdBy === 'agent'} />}
       <div className="pane-body">
         {section === 'metadata' ? (
           <KeyValueEditor

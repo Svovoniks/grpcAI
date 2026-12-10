@@ -10,7 +10,6 @@ import { ServerDialog } from './components/ServerDialog'
 import { Sidebar } from './components/Sidebar'
 import { SplitView } from './components/SplitView'
 import { SettingsModal, type SettingsSection } from './components/SettingsModal'
-import { TabDescription } from './components/TabDescription'
 import { TitleBar } from './components/TitleBar'
 import { UpdateModal } from './components/UpdateModal'
 import { useSettings } from './hooks/useSettings'
@@ -516,14 +515,6 @@ export function App() {
           onSend={send}
           onCancel={cancel}
         />
-        {activeTab.description && (
-          <TabDescription
-            key={activeTab.id}
-            description={activeTab.description}
-            byAgent={activeTab.createdBy === 'agent'}
-            onChange={(description) => updateTab(activeTab.id, (t) => ({ ...t, description: description || undefined }))}
-          />
-        )}
         {schema.warnings.length > 0 && (
           <div className="warning-bar" title={schema.warnings.join('\n')}>
             {schema.warnings.length} warning{schema.warnings.length > 1 ? 's' : ''} while loading services: {schema.warnings[0]}
