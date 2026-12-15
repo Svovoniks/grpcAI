@@ -240,6 +240,7 @@ export interface TabState {
 
 export interface UiState {
   sidebarCollapsed?: boolean
+  notesExpanded?: boolean
   // Share of the request pane in the request/response split, between 0 and 1.
   splitRatio?: number
 }

@@ -529,6 +529,8 @@ export function App() {
               tab={activeTab}
               server={activeServer}
               schema={schema}
+              notesExpanded={Boolean(ws.ui?.notesExpanded)}
+              onNotesExpandedChange={(notesExpanded) => updateUi({ notesExpanded })}
               onUpdate={(fn) => updateTab(activeTab.id, fn)}
             />
           }

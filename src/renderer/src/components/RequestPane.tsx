@@ -14,10 +14,12 @@ interface Props {
   tab: TabState
   server: ServerConfig
   schema: GrpcSchema | HttpSchema
+  notesExpanded: boolean
+  onNotesExpandedChange: (expanded: boolean) => void
   onUpdate: (fn: (tab: TabState) => TabState) => void
 }
 
-export function RequestPane({ tab, server, schema, onUpdate }: Props) {
+export function RequestPane({ tab, server, schema, notesExpanded, onNotesExpandedChange, onUpdate }: Props) {
   const [section, setSection] = useState<'request' | 'metadata'>('request')
   const isGrpc = server.kind === 'grpc'
   const enabledMetadata = tab.metadata.filter((m) => m.enabled && m.key).length
@@ -45,7 +47,14 @@ export function RequestPane({ tab, server, schema, onUpdate }: Props) {
           </span>
         )}
       </div>
-      {tab.description && <TabDescription description={tab.description} byAgent={tab.createdBy === 'agent'} />}
+      {tab.description && (
+        <TabDescription
+          description={tab.description}
+          byAgent={tab.createdBy === 'agent'}
+          expanded={notesExpanded}
+          onExpandedChange={onNotesExpandedChange}
+        />
+      )}
       <div className="pane-body">
         {section === 'metadata' ? (
           <KeyValueEditor
