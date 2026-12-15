@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ServerConfig, TabState } from '@shared/types'
-import { tabTitle } from '../model'
+import { useReorder } from '../hooks/useReorder'
+import { tabTitle, type Move } from '../model'
 
 interface Props {
   tabs: TabState[]
+  pagesOpen: boolean
+  pageCount: number
+  onSwitch: (pages: boolean) => void
   activeTabId?: string
   servers: ServerConfig[]
   runningTabs: Set<string>
   sidebarCollapsed: boolean
   onToggleSidebar: () => void
   onActivate: (id: string) => void
+  onMove: (move: Move) => void
   onRename: (id: string, title: string) => void
   onClose: (id: string) => void
   onNew: () => void
@@ -25,7 +30,7 @@ function TabTitle({ tab, title, onRename }: { tab: TabState; title: string; onRe
         autoFocus
         className="tab-rename"
         defaultValue={tab.title ?? title}
-        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => e.stopPropagation()}
         onFocus={(e) => e.target.select()}
         onBlur={(e) => {
           setEditing(false)
@@ -47,17 +52,26 @@ function TabTitle({ tab, title, onRename }: { tab: TabState; title: string; onRe
 
 export function TitleBar({
   tabs,
+  pagesOpen,
+  pageCount,
+  onSwitch,
   activeTabId,
   servers,
   runningTabs,
   sidebarCollapsed,
   onToggleSidebar,
   onActivate,
+  onMove,
   onRename,
   onClose,
   onNew
 }: Props) {
   const tabsRef = useRef<HTMLDivElement>(null)
+  const reorder = useReorder('horizontal', onMove)
+
+  useEffect(() => {
+    if (!pagesOpen) tabsRef.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [pagesOpen, activeTabId])
 
   // A vertical mouse wheel scrolls the tab strip horizontally. React wheel handlers are
   // passive, so a native listener is needed to call preventDefault.
@@ -78,6 +92,21 @@ export function TitleBar({
   return (
     <header className={`titlebar ${isMac ? 'mac' : ''}`}>
       <span className="brand">grpcAI</span>
+      <nav className="workspace-switch" aria-label="Workspace">
+        <button aria-pressed={pagesOpen} onClick={() => onSwitch(true)}>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+            <rect x="4.5" y="1.5" width="9" height="11" rx="1.5" />
+            <path d="M2 4v9q0 1.5 1.5 1.5H11M7 5h4M7 8h4" />
+          </svg>
+          Pages <span className="count">{pageCount}</span>
+        </button>
+        <button aria-pressed={!pagesOpen} onClick={() => onSwitch(false)}>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+            <path d="M2 5h12l-3.5-3.5M14 11H2l3.5 3.5" />
+          </svg>
+          Requests <span className="count">{tabs.length}</span>
+        </button>
+      </nav>
       <button
         className={`sidebar-toggle ${sidebarCollapsed ? '' : 'on'}`}
         title={`${sidebarCollapsed ? 'Show' : 'Hide'} sidebar (⌘B)`}
@@ -89,18 +118,19 @@ export function TitleBar({
           <line x1="6" y1="1" x2="6" y2="13" stroke="currentColor" strokeWidth="1.5" />
         </svg>
       </button>
-      <div className="tabs" ref={tabsRef}>
+      <div className="tabs" hidden={pagesOpen} ref={tabsRef} {...reorder.list}>
         {tabs.map((tab) => {
           const server = servers.find((s) => s.id === tab.serverId)
           const title = tabTitle(tab, server)
-          const tooltip = [title, tab.description, tab.createdBy === 'agent' ? 'Opened by an agent' : '', 'Double click to rename']
+          const tooltip = [title, tab.description, tab.createdBy === 'agent' ? 'Opened by an agent' : '', 'Drag to reorder · Double click to rename']
             .filter(Boolean)
             .join('\n')
           return (
             <div
               key={tab.id}
+              {...reorder.item(tab.id)}
               className={`tab ${tab.id === activeTabId ? 'active' : ''}`}
-              onMouseDown={(e) => e.button === 0 && onActivate(tab.id)}
+              onClick={() => onActivate(tab.id)}
               onAuxClick={(e) => e.button === 1 && onClose(tab.id)}
               title={tooltip}
             >
@@ -113,8 +143,10 @@ export function TitleBar({
               <button
                 className="tab-close"
                 title="Close tab (⌘W)"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => onClose(tab.id)}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onClose(tab.id)
+                }}
               >
                 ×
               </button>

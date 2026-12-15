@@ -11,7 +11,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 
 const INSTRUCTIONS = `grpcAI is the user's desktop client for gRPC and HTTP services. These tools work on the
-servers and request tabs the user sees in the app, so the user watches what you do.
+servers, request tabs and report pages in the app.
 
 Typical flow:
 1. list_servers to see configured servers, or add_server to add one.
@@ -19,14 +19,18 @@ Typical flow:
 3. fill_query to prepare a request in a tab for the user to review without sending it,
    or run_query to send it and get the response. Give tabs a short title and a description
    saying what the query is for.
-4. list_tabs and get_tab show open tabs, their requests and the latest responses.
+4. For a test report, create each request with hidden: true. Use the returned link in an HTML
+   anchor, for example <a href="grpcai://tabs/TAB_ID">Inspect retry</a>. Call create_page with
+   a title and self-contained HTML. Use update_page with the page id to replace the report.
+   Inline CSS is supported. Scripts and external resources are blocked.
+5. list_tabs and get_tab include hidden requests and the latest responses.
 
 Requests are JSON in proto3 style: field names as written in the .proto file, enums by name,
 64-bit integers as strings, Timestamps as RFC 3339 strings. run_query really sends the request to
 the server, so be careful with methods that change data.`
 
 const server = { type: 'string', description: 'Server name, address or id, as shown by list_servers.' }
-const tab = { type: 'string', description: 'Tab id from list_tabs, or "active" for the tab the user is looking at.' }
+const tab = { type: 'string', description: 'Tab id from list_tabs, or "active" for the selected tab in Requests.' }
 
 const queryProperties = {
   server: { ...server, description: `${server.description} Required unless "tab" is given.` },
@@ -48,12 +52,20 @@ const queryProperties = {
     additionalProperties: { type: 'string' },
     description: 'gRPC metadata or HTTP headers to send, replacing the tab\'s current ones. Keys ending in -bin take base64 values.'
   },
+  hidden: { type: 'boolean', description: 'Create a background request for a page. Hidden tabs ignore focus. Existing tabs keep their visibility.' },
   title: { type: 'string', description: 'Short tab name shown to the user, like "Wallet of user 42".' },
   description: { type: 'string', description: 'Why this query exists or what it checks; shown under the request bar.' },
   tab: {
     type: 'string',
     description: 'Existing tab id (or "active") to fill or run instead of opening a new tab. Omitted fields keep the tab\'s values.'
   }
+}
+
+const page = { type: 'string', description: 'Page id from create_page or list_pages.' }
+const pageProperties = {
+  title: { type: 'string', description: 'Report title in the Pages sidebar.' },
+  html: { type: 'string', description: 'Self-contained HTML with optional inline CSS. Link requests using <a href="grpcai://tabs/TAB_ID">Inspect</a>. Scripts and remote content are blocked.' },
+  focus: { type: 'boolean', description: 'Show this page. Defaults to true for creation and false for updates.' }
 }
 
 const TOOLS = [
@@ -111,8 +123,32 @@ const TOOLS = [
     annotations: { readOnlyHint: true }
   },
   {
+    name: 'create_page',
+    description: 'Create a saved HTML report in Pages. Link the hidden requests returned by fill_query or run_query.',
+    inputSchema: { type: 'object', required: ['title', 'html'], properties: pageProperties },
+    annotations: { readOnlyHint: false, destructiveHint: false }
+  },
+  {
+    name: 'update_page',
+    description: 'Replace the HTML or title of an existing report. Omitted fields stay unchanged.',
+    inputSchema: { type: 'object', required: ['page'], properties: { page, ...pageProperties } },
+    annotations: { readOnlyHint: false, destructiveHint: false }
+  },
+  {
+    name: 'list_pages',
+    description: 'List saved reports with their ids and linked request ids.',
+    inputSchema: { type: 'object', properties: {} },
+    annotations: { readOnlyHint: true }
+  },
+  {
+    name: 'get_page',
+    description: 'Read a saved report including its HTML.',
+    inputSchema: { type: 'object', required: ['page'], properties: { page } },
+    annotations: { readOnlyHint: true }
+  },
+  {
     name: 'list_tabs',
-    description: 'List open request tabs with their target, title, description, who opened them and the status of their last run.',
+    description: 'List visible and hidden request tabs with their target, title, description, who opened them and the status of their last run.',
     inputSchema: { type: 'object', properties: {} },
     annotations: { readOnlyHint: true }
   },
@@ -173,7 +209,7 @@ const TOOLS = [
   },
   {
     name: 'close_tab',
-    description: 'Close a tab. Prefer closing only tabs you opened.',
+    description: 'Close a tab. Requests linked from a page remain available as hidden tabs. Prefer closing only tabs you opened.',
     inputSchema: { type: 'object', required: ['tab'], properties: { tab } },
     annotations: { readOnlyHint: false, destructiveHint: true }
   }

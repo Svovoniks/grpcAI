@@ -2,6 +2,7 @@
 // workspace, the open tabs and the call results.
 
 import type {
+  AgentPage,
   GrpcSchema,
   GrpcServerConfig,
   HttpDraft,
@@ -18,6 +19,7 @@ import { describeMethod, methodKind } from '@shared/describe'
 import type { Settings } from '@shared/settings'
 import type { ResponseState, SchemaState } from './model'
 import { defaultGrpcBody, defaultHttpDraft, findOperation, methodKey, newId, newTab, serverLabel, tabTitle } from './model'
+import { linkedTabs } from './pages'
 
 export interface AgentContext {
   getWorkspace(): Workspace
@@ -29,6 +31,7 @@ export interface AgentContext {
   saveServer(server: ServerConfig): void
   // Adds the tab, or replaces the one with the same id.
   putTab(tab: TabState, focus: boolean): void
+  putPage(page: AgentPage, focus: boolean): void
   closeTab(tabId: string): void
   // Starts the tab's request; returns an error message when it cannot start.
   startCall(tab: TabState): string | null
@@ -212,6 +215,8 @@ function tabSummary(ctx: AgentContext, tab: TabState) {
   const resp = ctx.getResponse(tab.id)
   return {
     tab: tab.id,
+    hidden: Boolean(tab.hidden),
+    link: `grpcai://tabs/${tab.id}`,
     title: tabTitle(tab, server),
     ...(tab.description ? { description: tab.description } : {}),
     server: server ? serverLabel(server) : null,
@@ -231,7 +236,7 @@ function tabSummary(ctx: AgentContext, tab: TabState) {
   }
 }
 
-function requestView(ctx: AgentContext, tab: TabState) {
+export function requestView(ctx: AgentContext, tab: TabState) {
   if (!tab.serverId || !tab.service || !tab.method) return null
   const server = ctx.getWorkspace().servers.find((s) => s.id === tab.serverId)
   const key = methodKey(tab.service, tab.method)
@@ -347,7 +352,9 @@ async function prepareTab(ctx: AgentContext, args: Args): Promise<{ tab: TabStat
   if (!server) fail('The tab has no server; pass "server".')
   const schema = await readySchema(ctx, server)
   const sameTarget = existing?.serverId === server.id
-  let tab: TabState = existing ? { ...existing } : { ...newTab(ctx.getSettings().newTabView), createdBy: 'agent' }
+  let tab: TabState = existing
+    ? { ...existing }
+    : { ...newTab(ctx.getSettings().newTabView), createdBy: 'agent', hidden: optBool(args, 'hidden') }
   tab.serverId = server.id
 
   const serviceRef = optString(args, 'service')
@@ -405,6 +412,15 @@ async function waitForResult(ctx: AgentContext, tab: TabState, seconds: number):
   const deadline = Date.now() + seconds * 1000
   await sleep(50)
   while (ctx.getResponse(tab.id)?.running && Date.now() < deadline) await sleep(100)
+}
+
+function pageSummary(page: AgentPage) {
+  return { page: page.id, title: page.title, tabs: page.tabIds, updated_at: page.updatedAt }
+}
+
+function findPage(ws: Workspace, args: Args): AgentPage {
+  const id = reqString(args, 'page')
+  return ws.pages.find((p) => p.id === id) ?? fail(`No page "${id}". Use list_pages to see saved reports.`)
 }
 
 export async function runTool(ctx: AgentContext, tool: string, args: Args): Promise<unknown> {
@@ -476,6 +492,25 @@ export async function runTool(ctx: AgentContext, tool: string, args: Args): Prom
       }
     }
 
+    case 'list_pages':
+      return { pages: ws.pages.map(pageSummary) }
+
+    case 'get_page': {
+      const page = findPage(ws, args)
+      return { ...pageSummary(page), html: page.html }
+    }
+
+    case 'create_page':
+    case 'update_page': {
+      const existing = tool === 'update_page' ? findPage(ws, args) : undefined
+      if (existing && args.title === undefined && args.html === undefined) fail('Pass "title" and/or "html"')
+      const title = existing && args.title === undefined ? existing.title : reqString(args, 'title')
+      const html = existing && args.html === undefined ? existing.html : reqString(args, 'html')
+      const page = { id: existing?.id ?? newId(), title, html, tabIds: linkedTabs(html), updatedAt: Date.now() }
+      ctx.putPage(page, optBool(args, 'focus') ?? !existing)
+      return pageSummary(page)
+    }
+
     case 'list_tabs':
       return { tabs: ws.tabs.map((t) => tabSummary(ctx, t)) }
 
@@ -491,7 +526,7 @@ export async function runTool(ctx: AgentContext, tool: string, args: Args): Prom
 
     case 'fill_query': {
       const { tab, isNew, warning } = await prepareTab(ctx, args)
-      ctx.putTab(tab, optBool(args, 'focus') ?? true)
+      ctx.putTab(tab, !tab.hidden && (optBool(args, 'focus') ?? true))
       return {
         [isNew ? 'opened' : 'updated']: tabSummary(ctx, tab),
         request: requestView(ctx, tab),
@@ -505,11 +540,10 @@ export async function runTool(ctx: AgentContext, tool: string, args: Args): Prom
         fail('The user turned off running queries for agents in grpcAI settings. Use fill_query so the user can review and send the request.')
       }
       const { tab, isNew, warning } = await prepareTab(ctx, args)
+      ctx.putTab(tab, !tab.hidden && (optBool(args, 'focus') ?? false))
       if (warning) {
-        ctx.putTab(tab, optBool(args, 'focus') ?? false)
         fail(`${warning}. The tab was ${isNew ? 'opened' : 'updated'} (${tab.id}) but not run.`)
       }
-      ctx.putTab(tab, optBool(args, 'focus') ?? false)
       const problem = ctx.startCall(tab)
       if (problem) fail(problem)
       const server = ctx.getWorkspace().servers.find((s) => s.id === tab.serverId)!

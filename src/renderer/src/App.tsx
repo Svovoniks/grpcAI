@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import type { AppInfo } from '@shared/settings'
-import type { AgentRequest, CallEvent, InboxCommand, KeyValue, ServerConfig, TabState, UiState, Workspace } from '@shared/types'
+import type { AgentPage, AgentRequest, CallEvent, InboxCommand, KeyValue, ServerConfig, TabState, UiState, Workspace } from '@shared/types'
 import { CUSTOM_OPERATION } from '@shared/types'
-import { runTool, ToolError, type AgentContext } from './agent'
+import { requestView, runTool, ToolError, type AgentContext } from './agent'
+import { closeRequest, ensureActiveTab, isLinked, removePage, savedWorkspace } from './pages'
+import { Pages } from './components/Pages'
 import { RequestBar } from './components/RequestBar'
 import { RequestPane } from './components/RequestPane'
 import { ResponsePane } from './components/ResponsePane'
@@ -24,6 +26,7 @@ import {
   methodKey,
   newId,
   newTab,
+  reorder,
   serverLabel
 } from './model'
 
@@ -104,6 +107,7 @@ export function App() {
   const [ws, setWs] = useState<Workspace | null>(null)
   const [schemas, setSchemas] = useState<Record<string, SchemaState>>({})
   const [responses, setResponses] = useState<Record<string, ResponseState>>({})
+  const [previewId, setPreviewId] = useState<string>()
   const [dialog, setDialog] = useState<{ server?: ServerConfig } | null>(null)
   const [findMethodRequest, setFindMethodRequest] = useState(0)
 
@@ -115,11 +119,22 @@ export function App() {
   const callTabs = useRef(new Map<string, string>())
   const schemaLoads = useRef(new Map<string, number>())
 
+  const saveTimer = useRef<number | undefined>(undefined)
+  const flushSave = useCallback(() => {
+    window.clearTimeout(saveTimer.current)
+    saveTimer.current = undefined
+    if (wsRef.current) void window.api.saveWorkspace(savedWorkspace(wsRef.current, responsesRef.current))
+  }, [])
+  const scheduleSave = useCallback(() => {
+    saveTimer.current ??= window.setTimeout(flushSave, 300)
+  }, [flushSave])
+
   const updateWs = useCallback((fn: (w: Workspace) => Workspace) => {
     if (!wsRef.current) return
     wsRef.current = fn(wsRef.current)
     setWs(wsRef.current)
-  }, [])
+    scheduleSave()
+  }, [scheduleSave])
 
   const updateTab = useCallback(
     (id: string, fn: (t: TabState) => TabState) =>
@@ -139,6 +154,7 @@ export function App() {
     const next = { ...responsesRef.current }
     if (state) next[tabId] = state
     else delete next[tabId]
+    if (state?.end || responsesRef.current[tabId]?.end) scheduleSave()
     responsesRef.current = next
     setResponses(next)
   }
@@ -160,26 +176,28 @@ export function App() {
 
   useEffect(() => {
     void Promise.all([window.api.loadWorkspace(), window.api.loadSettings()]).then(([loaded, prefs]) => {
-      let w = loaded
-      if (!prefs.restoreTabs) w = { ...w, tabs: [], activeTabId: undefined }
-      if (!w.tabs.length) {
-        const tab = newTab(prefs.newTabView)
-        w = { ...w, tabs: [tab], activeTabId: tab.id }
-      } else if (!w.tabs.some((t) => t.id === w.activeTabId)) {
-        w = { ...w, activeTabId: w.tabs[0].id }
+      const { responses: saved = {}, ...workspace } = loaded
+      if (!prefs.restoreTabs) {
+        workspace.tabs = workspace.tabs.filter((t) => t.hidden || isLinked(workspace.pages, t.id)).map((t) => ({ ...t, hidden: true }))
       }
+      const w = ensureActiveTab(workspace, prefs.newTabView)
+      responsesRef.current = saved
+      setResponses(saved)
       wsRef.current = w
       setWs(w)
+      scheduleSave()
       for (const server of w.servers) void loadSchema(server)
       void window.api.inboxReady()
     })
-  }, [loadSchema])
+  }, [loadSchema, scheduleSave])
 
   useEffect(() => {
-    if (!ws) return
-    const timer = setTimeout(() => void window.api.saveWorkspace(ws), 300)
-    return () => clearTimeout(timer)
-  }, [ws])
+    const onUnload = () => {
+      if (saveTimer.current !== undefined) flushSave()
+    }
+    window.addEventListener('beforeunload', onUnload)
+    return () => window.removeEventListener('beforeunload', onUnload)
+  }, [flushSave])
 
   useEffect(
     () =>
@@ -200,6 +218,13 @@ export function App() {
     if (previous.running) void window.api.cancelCall(previous.callId)
     setResponse(tabId, undefined)
   }
+
+  const pagesOpen = Boolean(ws?.ui?.pagesOpen)
+  const page = ws?.pages.find((p) => p.id === ws.ui?.pageId) ?? ws?.pages[0]
+  const preview = pagesOpen && previewId ? ws?.tabs.find((t) => t.id === previewId) : undefined
+  useEffect(() => {
+    if (pagesOpen) setFindMethodRequest(0)
+  }, [pagesOpen])
 
   const activeTab = ws?.tabs.find((t) => t.id === ws.activeTabId)
   const activeServer = ws?.servers.find((s) => s.id === activeTab?.serverId)
@@ -254,18 +279,32 @@ export function App() {
 
   const openNewTab = () => {
     const tab = newTab(settingsRef.current.newTabView)
-    updateWs((w) => ({ ...w, tabs: [...w.tabs, tab], activeTabId: tab.id }))
+    updateWs((w) => ({ ...w, tabs: [...w.tabs, tab], activeTabId: tab.id, ui: { ...w.ui, pagesOpen: false } }))
   }
 
   const closeTab = (id: string) => {
-    clearResponse(id)
-    updateWs((w) => {
-      const index = w.tabs.findIndex((t) => t.id === id)
-      let tabs = w.tabs.filter((t) => t.id !== id)
-      if (!tabs.length) tabs = [newTab(settingsRef.current.newTabView)]
-      const activeTabId = w.activeTabId === id ? tabs[Math.min(index, tabs.length - 1)].id : w.activeTabId
-      return { ...w, tabs, activeTabId }
-    })
+    if (!isLinked(wsRef.current!.pages, id)) clearResponse(id)
+    updateWs((w) => closeRequest(w, id, settingsRef.current.newTabView))
+  }
+
+  const deletePage = (target: AgentPage) => {
+    const current = wsRef.current!
+    const next = removePage(current, target)
+    const removed = current.tabs.filter((t) => !next.tabs.includes(t))
+    const detail = removed.length ? ` This also removes ${removed.length} hidden request${removed.length === 1 ? '' : 's'} used only by this page.` : ''
+    if (!window.confirm(`Delete "${target.title}"?${detail}`)) return
+    for (const tab of removed) clearResponse(tab.id)
+    setPreviewId(undefined)
+    updateWs(() => next)
+  }
+
+  const keepRequest = (tab: TabState) => {
+    updateWs((w) => ({
+      ...w,
+      tabs: w.tabs.map((t) => (t.id === tab.id ? { ...t, hidden: false } : t)),
+      activeTabId: tab.id,
+      ui: { ...w.ui, pagesOpen: Boolean(tab.hidden) }
+    }))
   }
 
   // Sends the request of any tab; returns an error message when it cannot start.
@@ -316,7 +355,7 @@ export function App() {
   }
 
   const send = () => {
-    if (activeTab) startCall(activeTab)
+    if (!pagesOpen && activeTab) startCall(activeTab)
   }
 
   const cancel = () => {
@@ -381,8 +420,19 @@ export function App() {
       updateWs((w) => {
         const exists = w.tabs.some((t) => t.id === tab.id)
         const tabs = exists ? w.tabs.map((t) => (t.id === tab.id ? tab : t)) : [...w.tabs, tab]
-        return { ...w, tabs, activeTabId: focus ? tab.id : w.activeTabId }
+        return focus ? { ...w, tabs, activeTabId: tab.id, ui: { ...w.ui, pagesOpen: false } } : { ...w, tabs }
       }),
+    putPage: (report, focus) => {
+      if (focus || (page?.id === report.id && previewId && !report.tabIds.includes(previewId))) setPreviewId(undefined)
+      updateWs((w) => {
+        const exists = w.pages.some((p) => p.id === report.id)
+        const pages = exists ? w.pages.map((p) => (p.id === report.id ? report : p)) : [report, ...w.pages]
+        const ui = focus
+          ? { ...w.ui, pagesOpen: true, pageId: report.id }
+          : { ...w.ui, pageId: w.ui?.pageId ?? w.pages[0]?.id ?? report.id }
+        return { ...w, pages, ui }
+      })
+    },
     closeTab,
     startCall
   }
@@ -421,10 +471,17 @@ export function App() {
     send,
     cancel,
     openNewTab,
-    closeActive: () => activeTab && closeTab(activeTab.id),
+    closeActive: () => {
+      if (!pagesOpen && activeTab) closeTab(activeTab.id)
+      else if (previewId) setPreviewId(undefined)
+      else updateUi({ pagesOpen: false })
+    },
     addServer: () => setDialog({}),
     toggleSidebar,
-    findMethod: () => setFindMethodRequest((n) => n + 1),
+    findMethod: () => {
+      updateUi({ pagesOpen: false })
+      setFindMethodRequest((n) => n + 1)
+    },
     openSettings: () => setSettingsOpen({}),
     checkUpdates: () => {
       setSettingsOpen({ section: 'about' })
@@ -468,7 +525,27 @@ export function App() {
   if (!ws) return <div className="app loading" />
 
   let content: JSX.Element
-  if (!activeTab || !activeServer) {
+  if (pagesOpen) {
+    content = (
+      <Pages
+        workspace={ws}
+        page={page}
+        previewId={previewId}
+        preview={preview}
+        request={preview && requestView(agentContext, preview)}
+        response={preview && responses[preview.id]}
+        onMove={(move) => updateWs((w) => ({ ...w, pages: reorder(w.pages, move) }))}
+        onSelect={(pageId) => {
+          setPreviewId(undefined)
+          updateUi({ pageId })
+        }}
+        onPreview={setPreviewId}
+        onKeep={keepRequest}
+        onDelete={deletePage}
+        onSettings={() => setSettingsOpen({})}
+      />
+    )
+  } else if (!activeTab || !activeServer) {
     content = (
       <div className="placeholder">
         {ws.servers.length === 0 ? (
@@ -543,32 +620,40 @@ export function App() {
   return (
     <div className="app">
       <TitleBar
-        tabs={ws.tabs}
+        tabs={ws.tabs.filter((t) => !t.hidden)}
+        pagesOpen={pagesOpen}
+        pageCount={ws.pages.length}
+        onSwitch={(pagesOpen) => updateUi({ pagesOpen })}
         activeTabId={ws.activeTabId}
         servers={ws.servers}
         runningTabs={runningTabs}
         sidebarCollapsed={Boolean(ws.ui?.sidebarCollapsed)}
         onToggleSidebar={toggleSidebar}
         onActivate={(id) => updateWs((w) => ({ ...w, activeTabId: id }))}
+        onMove={(move) => updateWs((w) => ({ ...w, tabs: reorder(w.tabs, move) }))}
         onRename={(id, title) => updateTab(id, (t) => ({ ...t, title: title || undefined }))}
         onClose={closeTab}
         onNew={openNewTab}
       />
-      <div className={`main ${ws.ui?.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-        {!ws.ui?.sidebarCollapsed && (
-          <Sidebar
-            servers={ws.servers}
-            schemas={schemas}
-            selectedServerId={activeTab?.serverId}
-            onSelect={selectServer}
-            onAddServer={() => setDialog({})}
-            onEditServer={(server) => setDialog({ server })}
-            onReload={(server) => void loadSchema(server)}
-            onOpenSettings={() => setSettingsOpen({})}
-          />
-        )}
-        <div className="workspace">{content}</div>
-      </div>
+      {pagesOpen ? (
+        content
+      ) : (
+        <div className={`main ${ws.ui?.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+          {!ws.ui?.sidebarCollapsed && (
+            <Sidebar
+              servers={ws.servers}
+              schemas={schemas}
+              selectedServerId={activeTab?.serverId}
+              onSelect={selectServer}
+              onAddServer={() => setDialog({})}
+              onEditServer={(server) => setDialog({ server })}
+              onReload={(server) => void loadSchema(server)}
+              onOpenSettings={() => setSettingsOpen({})}
+            />
+          )}
+          <div className="workspace">{content}</div>
+        </div>
+      )}
       {settingsOpen && (
         <SettingsModal
           settings={settings}

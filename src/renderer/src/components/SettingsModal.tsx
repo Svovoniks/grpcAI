@@ -73,7 +73,7 @@ function sections(info: AppInfo | null): Section[] {
         {
           id: 'restoreTabs',
           label: 'Restore tabs on launch',
-          desc: 'Reopen your request tabs as you left them. Servers are always kept.',
+          desc: 'Reopen your request tabs as you left them. Servers, pages and linked requests are always kept.',
           control: { type: 'switch', key: 'restoreTabs' }
         },
         {
@@ -169,7 +169,7 @@ function sections(info: AppInfo | null): Section[] {
         {
           id: 'dataDir',
           label: 'App data folder',
-          desc: info ? `Servers, tabs and settings live in ${info.dataDir}` : 'Servers, tabs and settings live here.',
+          desc: info ? `Servers, tabs, reports, saved responses and settings live in ${info.dataDir}` : 'Servers, tabs, reports, saved responses and settings live here.',
           control: { type: 'button', text: 'Open folder', action: 'openData' }
         }
       ]

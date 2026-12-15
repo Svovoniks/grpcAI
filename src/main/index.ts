@@ -47,6 +47,9 @@ function createWindow(): BrowserWindow {
     }
   })
   win.once('ready-to-show', () => win.show())
+  win.webContents.on('will-frame-navigate', (event) => {
+    if (!event.isMainFrame && event.url !== 'about:srcdoc') event.preventDefault()
+  })
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
@@ -187,7 +190,9 @@ function registerIpc(): void {
         readyRenderer = null
         failPendingRequests(reason)
       }
-      contents.on('did-start-loading', () => lost('grpcAI reloaded its window before answering. Try again.'))
+      contents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+        if (isMainFrame && !isSameDocument) lost('grpcAI reloaded its window before answering. Try again.')
+      })
       contents.on('render-process-gone', () => lost('grpcAI window crashed before answering. Try again.'))
       contents.once('destroyed', () => lost('grpcAI window was closed before answering.'))
     }

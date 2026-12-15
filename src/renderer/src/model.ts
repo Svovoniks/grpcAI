@@ -17,26 +17,7 @@ export type SchemaState =
   | { status: 'ready'; schema: ServerSchema }
   | { status: 'error'; error: string }
 
-export interface CallMessage {
-  body: string
-  at: number
-}
-
-export interface ResponseState {
-  callId: string
-  running: boolean
-  startedAt: number
-  headers: { key: string; value: string }[]
-  messages: CallMessage[]
-  end?: {
-    ok: boolean
-    code: number
-    codeName: string
-    message?: string
-    trailers: { key: string; value: string }[]
-    durationMs: number
-  }
-}
+export type { ResponseState } from '@shared/types'
 
 export function newId(): string {
   return crypto.randomUUID()
@@ -44,6 +25,31 @@ export function newId(): string {
 
 export function newTab(view: TabState['view'] = 'form'): TabState {
   return { id: newId(), drafts: {}, httpDrafts: {}, metadata: [], view }
+}
+
+export function dropIndex(bounds: { start: number; size: number }[], from: number, delta: number): number {
+  const edge = bounds[from].start + delta + (delta > 0 ? bounds[from].size : 0)
+  let to = from
+  while (to > 0 && edge < bounds[to - 1].start + bounds[to - 1].size / 2) to--
+  while (to + 1 < bounds.length && edge > bounds[to + 1].start + bounds[to + 1].size / 2) to++
+  return to
+}
+
+export interface Move {
+  id: string
+  target: string
+  side: 'before' | 'after'
+}
+
+export function reorder<T extends { id: string }>(items: T[], { id, target, side }: Move): T[] {
+  const from = items.findIndex((item) => item.id === id)
+  const to = items.findIndex((item) => item.id === target)
+  if (from < 0 || to < 0 || from === to) return items
+  const next = items.slice()
+  next.splice(from, 1)
+  const index = from < to ? to - 1 : to
+  next.splice(side === 'after' ? index + 1 : index, 0, items[from])
+  return next
 }
 
 export function methodKey(service: string, method: string): string {

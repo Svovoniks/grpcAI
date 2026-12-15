@@ -23,6 +23,7 @@
     },
     "resolveJsonModule": true
   },
+  "exclude": ["test/renderer/**/*"],
   "include": [
     "electron.vite.config.ts",
     "src/main/**/*",

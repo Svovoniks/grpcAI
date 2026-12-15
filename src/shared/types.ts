@@ -219,6 +219,35 @@ export interface HttpDraft {
   body: string
 }
 
+export interface CallMessage {
+  body: string
+  at: number
+}
+
+export interface ResponseState {
+  callId: string
+  running: boolean
+  startedAt: number
+  headers: KeyValue[]
+  messages: CallMessage[]
+  end?: {
+    ok: boolean
+    code: number
+    codeName: string
+    message?: string
+    trailers: KeyValue[]
+    durationMs: number
+  }
+}
+
+export interface AgentPage {
+  id: string
+  title: string
+  html: string
+  tabIds: string[]
+  updatedAt: number
+}
+
 export interface TabState {
   id: string
   serverId?: string
@@ -236,9 +265,12 @@ export interface TabState {
   description?: string
   // Set when an agent created the tab through MCP.
   createdBy?: 'agent'
+  hidden?: boolean
 }
 
 export interface UiState {
+  pagesOpen?: boolean
+  pageId?: string
   sidebarCollapsed?: boolean
   notesExpanded?: boolean
   // Share of the request pane in the request/response split, between 0 and 1.
@@ -249,6 +281,8 @@ export interface Workspace {
   version: 1
   servers: ServerConfig[]
   tabs: TabState[]
+  pages: AgentPage[]
+  responses?: Record<string, ResponseState>
   activeTabId?: string
   ui?: UiState
 }

@@ -10,7 +10,8 @@ Desktop client for calling gRPC and HTTP services, in the spirit of grpcui. Buil
 - **Metadata** to send, plus response headers and trailers shown under the response.
 - **TLS**: system certificates by default (corporate CAs work), custom CA, client certificates, hostname check override and `:authority` override.
 - **HTTP**: any base URL, with an optional OpenAPI 3 or Swagger 2 document (URL or file) whose operations are grouped by tag. Free-form custom requests are always available.
-- **Tabs** hold independent requests and are saved with the server list between launches.
+- **Requests** holds independent gRPC and HTTP tabs.
+- **Pages** shows agent-written HTML reports. Select a request link to inspect its draft and latest response below the report. Choose **Keep in Requests** to make it a regular tab.
 
 ## Install and updates
 
@@ -75,10 +76,30 @@ Tools:
 | `list_methods`, `describe_method` | Find methods; get request and response fields, enums, oneofs and an example request |
 | `fill_query` | Prepare a request in a tab without sending it, with a title and description |
 | `run_query` | Send a request in a new named tab (or an existing one) and return the response |
-| `list_tabs`, `get_tab` | See open tabs, their requests and latest responses |
+| `list_tabs`, `get_tab` | See visible and hidden tabs, their requests and latest responses |
+| `create_page`, `update_page` | Publish an HTML report in Pages or revise its title or HTML |
+| `list_pages`, `get_page` | Find reports and linked request IDs or read the full HTML |
 | `update_tab`, `close_tab` | Rename a tab, change its description, close it |
 
 The app must be running: the MCP server forwards each call to it over a socket in the app's data folder that only your user can open. Tabs opened by an agent are marked with ✦, and descriptions show under the request bar where you can edit them. `run_query` is flagged as having side effects, so clients that confirm such tools will ask before a request is sent. Double click a tab to rename it yourself.
+
+### Reports with linked requests
+
+1. Pass `hidden: true` to `fill_query` or `run_query` for each new request in a test. Hidden requests ignore `focus`. Reusing an existing tab preserves its visibility.
+2. Use the returned `link` from `run_query` or `opened.link` from `fill_query` as the anchor's `href`. For example, call `create_page` with the following arguments, replacing `TAB_ID` with the returned ID.
+
+   ```json
+   {
+     "title": "Payment retries",
+     "html": "<h1>One payment recorded</h1><a href='grpcai://tabs/TAB_ID'>Inspect retry</a>"
+   }
+   ```
+
+3. Use `update_page` with the returned `page` ID and a new `html` or `title`. Creating a report opens it by default. Updates happen in the background. Set `focus` to override either default.
+
+Reports support self-contained HTML, inline CSS and embedded data images. The sandbox blocks scripts and network requests. Inspecting a link never sends the request. Each link points to the current tab contents, so use separate IDs to compare different runs.
+
+grpcAI saves reports and completed responses for hidden or linked requests in the local `workspace.json`, including response bodies and metadata. Treat this file as sensitive. With **Restore tabs on launch** off, linked requests reopen hidden. Closing a linked request also hides it. Deleting a page removes its hidden requests unless another page links to them. Visible tabs are kept. Unlinked hidden requests can be removed with `close_tab`.
 
 ## Shortcuts
 
@@ -92,6 +113,7 @@ The app must be running: the MCP server forwards each call to it over a socket i
 | ⌘B | Show or hide the sidebar |
 | ⌘, | Settings |
 | ⌘-click a server | Open it in a new tab |
+| Drag a request tab or a page in the sidebar | Reorder it |
 | Double click a tab | Rename it |
 
 ## Layout
