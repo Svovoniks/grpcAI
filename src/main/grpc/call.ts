@@ -128,7 +128,9 @@ export async function startGrpcCall(req: GrpcCallRequest, emit: Emit): Promise<v
   let clientStreaming: boolean
   let serverStreaming: boolean
   let payloads: Buffer[]
+  let metadata: grpc.Metadata
   try {
+    metadata = buildMetadata(req.metadata)
     root = await rootFor(req.server)
     const service = root.lookupService(req.service)
     const method = service.methods[req.method]
@@ -153,7 +155,6 @@ export async function startGrpcCall(req: GrpcCallRequest, emit: Emit): Promise<v
   }
 
   const path = `/${req.service}/${req.method}`
-  const metadata = buildMetadata(req.metadata)
   const options: grpc.CallOptions = { deadline: deadlineFor(req.server) }
 
   const sendMessage = (data: Buffer) => {

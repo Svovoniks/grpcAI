@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ServerConfig, TabState } from '@shared/types'
+import type { ResponseState, ServerConfig, TabState } from '@shared/types'
+import { RunMark } from './RunMark'
 import { useReorder } from '../hooks/useReorder'
-import { tabTitle, type Move } from '../model'
+import { isAgentRequest, tabTitle, type Move } from '../model'
 
 interface Props {
   tabs: TabState[]
@@ -10,7 +11,7 @@ interface Props {
   onSwitch: (pages: boolean) => void
   activeTabId?: string
   servers: ServerConfig[]
-  runningTabs: Set<string>
+  responses: Record<string, ResponseState | undefined>
   sidebarCollapsed: boolean
   onToggleSidebar: () => void
   onActivate: (id: string) => void
@@ -57,7 +58,7 @@ export function TitleBar({
   onSwitch,
   activeTabId,
   servers,
-  runningTabs,
+  responses,
   sidebarCollapsed,
   onToggleSidebar,
   onActivate,
@@ -122,7 +123,8 @@ export function TitleBar({
         {tabs.map((tab) => {
           const server = servers.find((s) => s.id === tab.serverId)
           const title = tabTitle(tab, server)
-          const tooltip = [title, tab.description, tab.createdBy === 'agent' ? 'Opened by an agent' : '', 'Drag to reorder · Double click to rename']
+          const agent = tab.createdBy === 'agent' ? 'Opened by an agent' : tab.agentPrepared ? 'Prepared by an agent' : ''
+          const tooltip = [title, tab.description, agent, 'Drag to reorder · Double click to rename']
             .filter(Boolean)
             .join('\n')
           return (
@@ -134,11 +136,12 @@ export function TitleBar({
               onAuxClick={(e) => e.button === 1 && onClose(tab.id)}
               title={tooltip}
             >
-              {runningTabs.has(tab.id) ? (
-                <span className="spinner tiny" />
-              ) : (
-                tab.createdBy === 'agent' && <span className="agent-mark">✦</span>
-              )}
+              {isAgentRequest(tab) ? (
+                <>
+                  <span className="agent-mark">✦</span>
+                  <RunMark response={responses[tab.id]} compact />
+                </>
+              ) : responses[tab.id]?.running && <span className="spinner tiny" />}
               <TabTitle tab={tab} title={title} onRename={(t) => onRename(tab.id, t)} />
               <button
                 className="tab-close"

@@ -3,7 +3,7 @@ import type { AgentPage, ResponseState, Workspace } from '../../src/shared/types
 import { DEFAULT_SETTINGS } from '../../src/shared/settings'
 import { runTool, type AgentContext } from '../../src/renderer/src/agent'
 import { newTab } from '../../src/renderer/src/model'
-import { closeRequest, ensureActiveTab, removePage, savedWorkspace, tabLink } from '../../src/renderer/src/pages'
+import { closeRequest, ensureActiveTab, openRequest, removePage, savedWorkspace, tabLink } from '../../src/renderer/src/pages'
 
 const manual = newTab()
 const hidden = { ...newTab(), hidden: true }
@@ -29,20 +29,50 @@ describe('report requests', () => {
       saveServer: vi.fn(),
       putTab,
       putPage: vi.fn(),
+      openTab: vi.fn(),
       closeTab: vi.fn(),
       startCall: vi.fn()
     }
     const result = await runTool(ctx, tool, { server: 'api', method: 'custom', hidden: true, focus: true })
     expect(putTab).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }), false)
     const tab = putTab.mock.calls[0][0]
-    const summary = { link: `grpcai://tabs/${tab.id}`, hidden: true }
+    const summary = { link: `grpcai://tabs/${tab.id}`, open_link: `grpcai://requests/${tab.id}`, hidden: true }
     expect(result).toMatchObject(tool === 'run_query' ? summary : { opened: summary })
-    expect(tabLink(summary.link)).toBe(tab.id)
+    expect(tabLink(summary.link)).toEqual({ id: tab.id, direct: false })
+    expect(tabLink(summary.open_link)).toEqual({ id: tab.id, direct: true })
+  })
+
+  it('opens a hidden draft without sending, even with agent runs disabled', async () => {
+    let workspace = { ...ws, ui: { pagesOpen: true } } as Workspace
+    const ctx: AgentContext = {
+      getWorkspace: () => workspace,
+      getSettings: () => ({ ...DEFAULT_SETTINGS, agentsCanRun: false }),
+      getSchema: () => ({ status: 'ready', schema: { kind: 'http', groups: [], warnings: [] } }),
+      loadSchema: vi.fn(),
+      getResponse: vi.fn(),
+      saveServer: vi.fn(),
+      putTab: (tab) => { workspace = { ...workspace, tabs: [...workspace.tabs, tab] } },
+      putPage: vi.fn(),
+      openTab: (id) => { workspace = openRequest(workspace, id) },
+      closeTab: vi.fn(),
+      startCall: vi.fn()
+    }
+    await runTool(ctx, 'fill_query', {
+      server: 'api', method: 'custom', hidden: true, request: { method: 'POST', path: '/check', body: 'hello' },
+      ran: true, run_status: 'Ran', requestKey: 'fake', result: { status: 'ok' }
+    })
+    const draft = workspace.tabs.at(-1)!
+    const result = await runTool(ctx, 'open_tab', { tab: draft.id })
+    expect(result).toMatchObject({ active: true, hidden: false, run_status: 'Not run', last_run: null })
+    expect(workspace.ui?.pagesOpen).toBe(false)
+    expect(workspace.tabs.at(-1)).toEqual({ ...draft, hidden: false })
+    expect(ctx.startCall).not.toHaveBeenCalled()
   })
 
   it('only accepts direct internal request links', () => {
     expect(tabLink('https://example.com/grpcai://tabs/id')).toBeUndefined()
     expect(tabLink('grpcai://tabs/id/send')).toBeUndefined()
+    expect(tabLink('grpcai://requests/id?run=true')).toBeUndefined()
   })
 
   it('keeps linked requests accessible when closing the last visible tab', () => {
@@ -64,6 +94,8 @@ describe('report requests', () => {
     const done = { ...running, running: false, end: { ok: true, code: 0, codeName: 'OK', trailers: [], durationMs: 3 } }
     const live = { [manual.id]: done, [kept.id]: done, [hidden.id]: running }
     expect(savedWorkspace(ws, live).responses).toEqual({ [kept.id]: done })
+    const agent: Workspace = { ...ws, tabs: [{ ...manual, createdBy: 'agent' }] }
+    expect(savedWorkspace(agent, live).responses).toEqual({ [manual.id]: done })
     expect(savedWorkspace(ws, { [hidden.id]: done }).responses).toEqual({ [hidden.id]: done })
   })
 })

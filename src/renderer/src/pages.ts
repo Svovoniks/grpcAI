@@ -1,8 +1,9 @@
 import type { AgentPage, ResponseState, TabState, Workspace } from '@shared/types'
-import { newTab } from './model'
+import { isAgentRequest, newTab } from './model'
 
-export function tabLink(href: string | null): string | undefined {
-  return href?.match(/^grpcai:\/\/tabs\/([a-zA-Z0-9_-]+)$/)?.[1]
+export function tabLink(href: string | null) {
+  const match = href?.match(/^grpcai:\/\/(tabs|requests)\/([a-zA-Z0-9_-]+)$/)
+  if (match) return { id: match[2], direct: match[1] === 'requests' }
 }
 
 export function linkedTabs(html: string): string[] {
@@ -10,7 +11,7 @@ export function linkedTabs(html: string): string[] {
   template.innerHTML = html
   const ids = new Set<string>()
   for (const link of template.content.querySelectorAll('a[href],area[href]')) {
-    const id = tabLink(link.getAttribute('href'))
+    const id = tabLink(link.getAttribute('href'))?.id
     if (id) ids.add(id)
   }
   return [...ids]
@@ -27,6 +28,15 @@ export function ensureActiveTab(ws: Workspace, view: TabState['view'], index = 0
   if (next) return { ...ws, activeTabId: next.id }
   const tab = newTab(view)
   return { ...ws, tabs: [...ws.tabs, tab], activeTabId: tab.id }
+}
+
+export function openRequest(ws: Workspace, id: string, stayOnPage = false): Workspace {
+  return {
+    ...ws,
+    tabs: ws.tabs.map((t) => (t.id === id && t.hidden ? { ...t, hidden: false } : t)),
+    activeTabId: id,
+    ui: { ...ws.ui, pagesOpen: stayOnPage }
+  }
 }
 
 export function closeRequest(ws: Workspace, id: string, view: TabState['view']): Workspace {
@@ -47,7 +57,7 @@ export function savedWorkspace(ws: Workspace, live: Record<string, ResponseState
   const responses: Record<string, ResponseState> = {}
   const linked = new Set(ws.pages.flatMap((p) => p.tabIds))
   for (const t of ws.tabs) {
-    if ((t.hidden || linked.has(t.id)) && live[t.id]?.end) responses[t.id] = live[t.id]
+    if ((t.hidden || isAgentRequest(t) || linked.has(t.id)) && live[t.id]?.end) responses[t.id] = live[t.id]
   }
   return { ...ws, responses }
 }

@@ -419,9 +419,12 @@ function JsonValueInput({ value, onChange }: { value: unknown; onChange: (v: unk
           setText(e.target.value)
           try {
             onChange(JSON.parse(e.target.value))
+            e.target.setCustomValidity('')
             setError(null)
           } catch (err) {
-            setError((err as Error).message)
+            const message = (err as Error).message
+            e.target.setCustomValidity(message)
+            setError(message)
           }
         }}
       />

@@ -27,6 +27,10 @@ export function newTab(view: TabState['view'] = 'form'): TabState {
   return { id: newId(), drafts: {}, httpDrafts: {}, metadata: [], view }
 }
 
+export function isAgentRequest(tab: TabState): boolean {
+  return tab.createdBy === 'agent' || Boolean(tab.agentPrepared)
+}
+
 export function dropIndex(bounds: { start: number; size: number }[], from: number, delta: number): number {
   const edge = bounds[from].start + delta + (delta > 0 ? bounds[from].size : 0)
   let to = from

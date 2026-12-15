@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { AgentPage, ResponseState, TabState, Workspace } from '@shared/types'
-import { CUSTOM_OPERATION } from '@shared/types'
+import { CUSTOM_OPERATION, httpBody } from '@shared/types'
 import { useReorder } from '../hooks/useReorder'
-import { methodKey, serverLabel, tabTitle, type Move } from '../model'
+import { methodKey, serverLabel, tabTitle, type Move, type SchemaState } from '../model'
 import { tabLink } from '../pages'
+import { prepareCall } from '../requests'
 import { JsonView } from './JsonView'
+import { RunMark } from './RunMark'
 import { ResponsePane } from './ResponsePane'
 
 interface Props {
@@ -12,12 +14,12 @@ interface Props {
   page?: AgentPage
   previewId?: string
   preview?: TabState
-  request: unknown
+  schema?: SchemaState
   response?: ResponseState
   onSelect: (id: string) => void
   onMove: (move: Move) => void
   onPreview: (id?: string) => void
-  onKeep: (tab: TabState) => void
+  onOpen: (id: string, stayOnPage?: boolean) => void
   onDelete: (page: AgentPage) => void
   onSettings: () => void
 }
@@ -35,7 +37,7 @@ const reportHead = `<!doctype html>
   pre { overflow: auto }
 </style>`
 
-function Report({ page, onPreview }: Pick<Props, 'onPreview'> & { page: AgentPage }) {
+function Report({ page, onPreview, onOpen }: Pick<Props, 'onPreview' | 'onOpen'> & { page: AgentPage }) {
   // Same-origin access lets the parent handle links while the sandbox disables scripts.
   return (
     <iframe
@@ -51,21 +53,27 @@ function Report({ page, onPreview }: Pick<Props, 'onPreview'> & { page: AgentPag
           const link = (e.target as Element).closest('a,area')
           if (!link) return
           e.preventDefault()
-          const id = tabLink(link.getAttribute('href'))
-          if (id) onPreview(id)
+          const target = tabLink(link.getAttribute('href'))
+          if (target?.direct) onOpen(target.id)
+          else if (target) onPreview(target.id)
         })
       }}
     />
   )
 }
 
-export function Pages({ workspace, page, previewId, preview, response, request, onSelect, onMove, onPreview, onKeep, onDelete, onSettings }: Props) {
+export function Pages({ workspace, page, previewId, preview, response, schema, onSelect, onMove, onPreview, onOpen, onDelete, onSettings }: Props) {
   const [query, setQuery] = useState('')
   const reorder = useReorder('vertical', onMove)
   const visible = workspace.pages.filter((p) => p.title.toLowerCase().includes(query.trim().toLowerCase()))
   const server = workspace.servers.find((s) => s.id === preview?.serverId)
-  const draft = preview?.httpDrafts[methodKey(preview.service ?? '', preview.method ?? '')]
-  const target = draft ? `${draft.method} ${draft.path}` : [preview?.service, preview?.method].filter((s) => s && s !== CUSTOM_OPERATION).join(' / ')
+  const key = methodKey(preview?.service ?? '', preview?.method ?? '')
+  const call = preview && prepareCall(preview, server, schema)
+  const draft = call && typeof call !== 'string' ? call.request : undefined
+  const http = draft && 'path' in draft ? draft : preview?.httpDrafts[key]
+  const target = http ? `${http.method} ${http.path}` : [preview?.service, preview?.method].filter((s) => s && s !== CUSTOM_OPERATION).join(' / ')
+  const body = http ? httpBody(http) : draft?.body ?? preview?.drafts[key]
+  const params = preview?.httpDrafts[key]?.params
   const collapsed = workspace.ui?.sidebarCollapsed
 
   return (
@@ -110,7 +118,7 @@ export function Pages({ workspace, page, previewId, preview, response, request, 
                 <span className="spacer" />
                 <button className="link" onClick={() => onDelete(page)}>Delete page</button>
               </div>
-              <Report key={page.id} page={page} onPreview={onPreview} />
+              <Report key={page.id} page={page} onPreview={onPreview} onOpen={onOpen} />
             </>
           ) : (
             <div className="placeholder">
@@ -130,9 +138,11 @@ export function Pages({ workspace, page, previewId, preview, response, request, 
                   {[server && serverLabel(server), target].filter(Boolean).join(' / ')}
                 </span>
                 <span className="spacer" />
-                <button className="btn small" onClick={() => onKeep(preview)}>
-                  {preview.hidden ? 'Keep in Requests' : 'Show in Requests'}
-                </button>
+                <RunMark response={response} />
+                {preview.hidden && (
+                  <button className="link" title="Keep in Requests and stay on this page" onClick={() => onOpen(preview.id, true)}>Keep</button>
+                )}
+                <button className="btn primary small" onClick={() => onOpen(preview.id)}>Open in Requests</button>
               </>
             ) : (
               <span className="spacer muted">This request is no longer available.</span>
@@ -145,7 +155,8 @@ export function Pages({ workspace, page, previewId, preview, response, request, 
                 <div className="pane-tabs"><span className="pane-tab active">Request</span></div>
                 <div className="response-body">
                   {preview.description && <p className="muted">{preview.description}</p>}
-                  <JsonView text={JSON.stringify(request, null, 2)} />
+                  {params && Object.keys(params).length > 0 && <JsonView text={JSON.stringify({ params }, null, 2)} />}
+                  {body ? <JsonView text={body} /> : <span className="muted">{http ? 'No request body' : 'No draft available'}</span>}
                 </div>
               </section>
               {response ? (

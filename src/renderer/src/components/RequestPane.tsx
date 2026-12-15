@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { GrpcSchema, HttpDraft, HttpSchema, MetadataEntry, ServerConfig, TabState } from '@shared/types'
 import { CUSTOM_OPERATION } from '@shared/types'
-import { defaultGrpcBody, defaultHttpDraft, findMethod, findOperation, methodKey } from '../model'
+import { defaultGrpcBody, defaultHttpDraft, findMethod, findOperation, isAgentRequest, methodKey } from '../model'
 import { JsonEditor } from './JsonEditor'
 import { KeyValueEditor } from './KeyValueEditor'
 import { Select } from './Select'
@@ -50,7 +50,7 @@ export function RequestPane({ tab, server, schema, notesExpanded, onNotesExpande
       {tab.description && (
         <TabDescription
           description={tab.description}
-          byAgent={tab.createdBy === 'agent'}
+          byAgent={isAgentRequest(tab)}
           expanded={notesExpanded}
           onExpandedChange={onNotesExpandedChange}
         />
@@ -108,8 +108,8 @@ function HttpRequest({ tab, schema, onUpdate }: { tab: TabState; schema: HttpSch
     <div className="form-scroll http-request">
       {op ? (
         <div className="http-op">
-          <span className={`method-tag m-${op.method.toLowerCase()}`}>{op.method}</span>
-          <span className="mono">{op.path}</span>
+          <span className={`method-tag m-${draft.method.toLowerCase()}`}>{draft.method}</span>
+          <span className="mono">{draft.path}</span>
           {op.summary && <div className="muted small">{op.summary}</div>}
         </div>
       ) : (

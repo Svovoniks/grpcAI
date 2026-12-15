@@ -1336,6 +1336,38 @@ textarea.input {
 
 /* ---------- agent marks and tab descriptions ---------- */
 
+.run-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn-fg);
+  background: var(--warn-bg);
+  white-space: nowrap;
+}
+
+.run-mark[data-status="Ran"] {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 11%, transparent);
+}
+
+.run-mark[data-status="Running"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tab .run-mark {
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin-left: -3px;
+}
+
 .agent-mark {
   color: var(--j-lit);
   font-size: 11px;

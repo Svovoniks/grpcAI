@@ -219,12 +219,18 @@ export interface HttpDraft {
   body: string
 }
 
+export function httpBody({ method, body }: Pick<HttpCallRequest, 'method' | 'body'>): string | undefined {
+  return method.toUpperCase() !== 'GET' && method.toUpperCase() !== 'HEAD' && body?.trim() ? body : undefined
+}
+
 export interface CallMessage {
   body: string
   at: number
 }
 
 export interface ResponseState {
+  // Kept in memory for calls dispatched during this app session.
+  requestKey?: string
   callId: string
   running: boolean
   startedAt: number
@@ -265,6 +271,8 @@ export interface TabState {
   description?: string
   // Set when an agent created the tab through MCP.
   createdBy?: 'agent'
+  // An agent can also fill a tab originally opened by the user.
+  agentPrepared?: boolean
   hidden?: boolean
 }
 

@@ -11,7 +11,7 @@ Desktop client for calling gRPC and HTTP services, in the spirit of grpcui. Buil
 - **TLS**: system certificates by default (corporate CAs work), custom CA, client certificates, hostname check override and `:authority` override.
 - **HTTP**: any base URL, with an optional OpenAPI 3 or Swagger 2 document (URL or file) whose operations are grouped by tag. Free-form custom requests are always available.
 - **Requests** holds independent gRPC and HTTP tabs.
-- **Pages** shows agent-written HTML reports. Select a request link to inspect its draft and latest response below the report. Choose **Keep in Requests** to make it a regular tab.
+- **Pages** shows agent-written HTML reports. Select a request link to inspect its draft and latest response below the report. Choose **Open in Requests** to switch to its tab, or **Keep** to add it while staying on the report.
 
 ## Install and updates
 
@@ -76,7 +76,8 @@ Tools:
 | `list_methods`, `describe_method` | Find methods; get request and response fields, enums, oneofs and an example request |
 | `fill_query` | Prepare a request in a tab without sending it, with a title and description |
 | `run_query` | Send a request in a new named tab (or an existing one) and return the response |
-| `list_tabs`, `get_tab` | See visible and hidden tabs, their requests and latest responses |
+| `list_tabs`, `get_tab` | See visible and hidden tabs, their requests, run marks and latest responses |
+| `open_tab` | Reveal an existing tab in Requests without sending it |
 | `create_page`, `update_page` | Publish an HTML report in Pages or revise its title or HTML |
 | `list_pages`, `get_page` | Find reports and linked request IDs or read the full HTML |
 | `update_tab`, `close_tab` | Rename a tab, change its description, close it |
@@ -86,12 +87,12 @@ The app must be running: the MCP server forwards each call to it over a socket i
 ### Reports with linked requests
 
 1. Pass `hidden: true` to `fill_query` or `run_query` for each new request in a test. Hidden requests ignore `focus`. Reusing an existing tab preserves its visibility.
-2. Use the returned `link` from `run_query` or `opened.link` from `fill_query` as the anchor's `href`. For example, call `create_page` with the following arguments, replacing `TAB_ID` with the returned ID.
+2. Use `link` for an inline preview or `open_link` to go straight to Requests. Both links appear under `opened` or `updated` for `fill_query`. Replace `TAB_ID` with the draft's ID when calling `create_page`.
 
    ```json
    {
      "title": "Payment retries",
-     "html": "<h1>One payment recorded</h1><a href='grpcai://tabs/TAB_ID'>Inspect retry</a>"
+     "html": "<h1>Review the retry</h1><a href='grpcai://tabs/TAB_ID'>Preview</a> <a href='grpcai://requests/TAB_ID'>Open draft</a>"
    }
    ```
 
@@ -99,7 +100,17 @@ The app must be running: the MCP server forwards each call to it over a socket i
 
 Reports support self-contained HTML, inline CSS and embedded data images. The sandbox blocks scripts and network requests. Inspecting a link never sends the request. Each link points to the current tab contents, so use separate IDs to compare different runs.
 
-grpcAI saves reports and completed responses for hidden or linked requests in the local `workspace.json`, including response bodies and metadata. Treat this file as sensitive. With **Restore tabs on launch** off, linked requests reopen hidden. Closing a linked request also hides it. Deleting a page removes its hidden requests unless another page links to them. Visible tabs are kept. Unlinked hidden requests can be removed with `close_tab`.
+grpcAI saves reports and completed responses for hidden, linked or agent-prepared requests in the local `workspace.json`, including response bodies and metadata. Treat this file as sensitive. With **Restore tabs on launch** off, linked requests reopen hidden. Closing a linked request also hides it. Deleting a page removes its hidden requests unless another page links to them. Visible tabs are kept. Unlinked hidden requests can be removed with `close_tab`.
+
+### Run marks
+
+Use `fill_query` for a draft you want the user to send. The user can click **Send** even when agents cannot run queries. grpcAI shows the run mark outside the report HTML, in the preview and on agent-prepared tabs. Tools can read `run_status`. Only grpcAI sets it.
+
+- **Not run** means there is no recorded run for this version of the request. Changing the body, target or enabled headers clears the previous result. Renaming a tab keeps it.
+- **Running** means the call is still in progress.
+- **Ran** means grpcAI received the displayed response for this request. A server error also counts as a reply. Check the response status before deciding whether the test passed.
+- **Unconfirmed** means grpcAI could not confirm a reply. The server may have received the request, so check before retrying.
+- **Unverified** identifies saved results grpcAI cannot verify. The evidence stays in memory so editing the workspace file cannot create a verified run. After quitting and restarting grpcAI, saved responses remain available as unverified.
 
 ## Shortcuts
 

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import type { AppInfo } from '@shared/settings'
-import type { AgentPage, AgentRequest, CallEvent, InboxCommand, KeyValue, ServerConfig, TabState, UiState, Workspace } from '@shared/types'
+import type { AgentPage, AgentRequest, CallEvent, InboxCommand, ServerConfig, TabState, UiState, Workspace } from '@shared/types'
 import { CUSTOM_OPERATION } from '@shared/types'
-import { requestView, runTool, ToolError, type AgentContext } from './agent'
-import { closeRequest, ensureActiveTab, isLinked, removePage, savedWorkspace } from './pages'
+import { runTool, ToolError, type AgentContext } from './agent'
+import { closeRequest, ensureActiveTab, isLinked, openRequest, removePage, savedWorkspace } from './pages'
+import { matchingResponse, prepareCall, requestKey } from './requests'
 import { Pages } from './components/Pages'
 import { RequestBar } from './components/RequestBar'
 import { RequestPane } from './components/RequestPane'
@@ -18,12 +19,8 @@ import { useSettings } from './hooks/useSettings'
 import { useUpdater, type UpdateState } from './hooks/useUpdater'
 import type { ResponseState, SchemaState } from './model'
 import {
-  defaultGrpcBody,
-  defaultHttpDraft,
   findMethod,
-  findOperation,
   findService,
-  methodKey,
   newId,
   newTab,
   reorder,
@@ -108,6 +105,7 @@ export function App() {
   const [schemas, setSchemas] = useState<Record<string, SchemaState>>({})
   const [responses, setResponses] = useState<Record<string, ResponseState>>({})
   const [previewId, setPreviewId] = useState<string>()
+  const workspaceRef = useRef<HTMLDivElement>(null)
   const [dialog, setDialog] = useState<{ server?: ServerConfig } | null>(null)
   const [findMethodRequest, setFindMethodRequest] = useState(0)
 
@@ -129,10 +127,47 @@ export function App() {
     saveTimer.current ??= window.setTimeout(flushSave, 300)
   }, [flushSave])
 
+  const setResponse = (tabId: string, state: ResponseState | undefined) => {
+    const next = { ...responsesRef.current }
+    if (state) next[tabId] = state
+    else delete next[tabId]
+    if (state?.end || responsesRef.current[tabId]?.end) scheduleSave()
+    responsesRef.current = next
+    setResponses(next)
+  }
+
+  const clearResponse = (tabId: string) => {
+    const previous = responsesRef.current[tabId]
+    if (!previous) return
+    if (previous.running) void window.api.cancelCall(previous.callId)
+    setResponse(tabId, undefined)
+  }
+
   const updateWs = useCallback((fn: (w: Workspace) => Workspace) => {
     if (!wsRef.current) return
-    wsRef.current = fn(wsRef.current)
-    setWs(wsRef.current)
+    const previous = wsRef.current
+    const next = fn(previous)
+    if (previous.tabs !== next.tabs || previous.servers !== next.servers) {
+      const prior = new Map(previous.tabs.map((t) => [t.id, t]))
+      for (const tab of next.tabs) {
+        const response = responsesRef.current[tab.id]
+        const old = prior.get(tab.id)
+        if (!response || !old || (tab === old && previous.servers === next.servers)) continue
+        const server = next.servers.find((s) => s.id === tab.serverId)
+        const schema = server && schemasRef.current[server.id]
+        if (response.requestKey && schema?.status === 'ready') {
+          if (!matchingResponse(tab, response, server, schema)) clearResponse(tab.id)
+        } else if (
+          old.serverId !== tab.serverId || old.service !== tab.service || old.method !== tab.method ||
+          old.drafts !== tab.drafts || old.httpDrafts !== tab.httpDrafts || old.metadata !== tab.metadata ||
+          previous.servers.find((s) => s.id === old.serverId) !== server
+        ) {
+          clearResponse(tab.id)
+        }
+      }
+    }
+    wsRef.current = next
+    setWs(next)
     scheduleSave()
   }, [scheduleSave])
 
@@ -148,15 +183,6 @@ export function App() {
     else delete next[serverId]
     schemasRef.current = next
     setSchemas(next)
-  }
-
-  const setResponse = (tabId: string, state: ResponseState | undefined) => {
-    const next = { ...responsesRef.current }
-    if (state) next[tabId] = state
-    else delete next[tabId]
-    if (state?.end || responsesRef.current[tabId]?.end) scheduleSave()
-    responsesRef.current = next
-    setResponses(next)
   }
 
   const loadSchema = useCallback(async (server: ServerConfig): Promise<SchemaState> => {
@@ -212,13 +238,6 @@ export function App() {
     []
   )
 
-  const clearResponse = (tabId: string) => {
-    const previous = responsesRef.current[tabId]
-    if (!previous) return
-    if (previous.running) void window.api.cancelCall(previous.callId)
-    setResponse(tabId, undefined)
-  }
-
   const pagesOpen = Boolean(ws?.ui?.pagesOpen)
   const page = ws?.pages.find((p) => p.id === ws.ui?.pageId) ?? ws?.pages[0]
   const preview = pagesOpen && previewId ? ws?.tabs.find((t) => t.id === previewId) : undefined
@@ -229,7 +248,16 @@ export function App() {
   const activeTab = ws?.tabs.find((t) => t.id === ws.activeTabId)
   const activeServer = ws?.servers.find((s) => s.id === activeTab?.serverId)
   const activeSchema = activeServer ? schemas[activeServer.id] : undefined
-  const activeResponse = activeTab ? responses[activeTab.id] : undefined
+  const visibleResponses = useMemo(() => {
+    const current: Record<string, ResponseState | undefined> = {}
+    for (const tab of ws?.tabs ?? []) {
+      if ((tab.hidden && tab !== preview) || !responses[tab.id]) continue
+      const server = ws?.servers.find((s) => s.id === tab.serverId)
+      current[tab.id] = matchingResponse(tab, responses[tab.id], server, server && schemas[server.id])
+    }
+    return current
+  }, [ws, responses, schemas, preview])
+  const activeResponse = activeTab ? visibleResponses[activeTab.id] : undefined
 
   const selectServer = (serverId: string, inNewTab: boolean) => {
     const w = wsRef.current
@@ -244,14 +272,12 @@ export function App() {
       return
     }
     if (active.serverId === serverId) return
-    clearResponse(active.id)
     updateTab(active.id, (t) => ({ ...t, serverId, service, method }))
   }
 
   const selectService = (service: string) => {
     if (!activeTab?.serverId || activeTab.service === service) return
     const method = firstMethod(schemasRef.current[activeTab.serverId], service)
-    clearResponse(activeTab.id)
     updateTab(activeTab.id, (t) => ({ ...t, service, method }))
   }
 
@@ -273,7 +299,6 @@ export function App() {
 
   const selectMethod = (method: string) => {
     if (!activeTab) return
-    clearResponse(activeTab.id)
     updateTab(activeTab.id, (t) => ({ ...t, method }))
   }
 
@@ -298,60 +323,35 @@ export function App() {
     updateWs(() => next)
   }
 
-  const keepRequest = (tab: TabState) => {
-    updateWs((w) => ({
-      ...w,
-      tabs: w.tabs.map((t) => (t.id === tab.id ? { ...t, hidden: false } : t)),
-      activeTabId: tab.id,
-      ui: { ...w.ui, pagesOpen: Boolean(tab.hidden) }
-    }))
+  const openTab = (id: string, stayOnPage = false) => {
+    if (!wsRef.current?.tabs.some((t) => t.id === id)) {
+      setPreviewId(id)
+      return
+    }
+    updateWs((w) => openRequest(w, id, stayOnPage))
   }
 
-  // Sends the request of any tab; returns an error message when it cannot start.
   const startCall = (tab: TabState): string | null => {
-    const server = wsRef.current?.servers.find((s) => s.id === tab.serverId)
-    const state = server ? schemasRef.current[server.id] : undefined
-    if (!server) return 'The tab has no server.'
-    if (state?.status !== 'ready') return `${serverLabel(server)} has not loaded its services.`
-    if (!tab.service || !tab.method) return 'Pick a service and method first.'
-    const service = tab.service
-    const methodName = tab.method
-    const schema = state.schema
-
-    const metadata: KeyValue[] = tab.metadata.filter((m) => m.enabled && m.key.trim()).map(({ key, value }) => ({ key, value }))
-    const begin = () => {
-      const previous = responsesRef.current[tab.id]
-      if (previous?.running) void window.api.cancelCall(previous.callId)
-      const callId = newId()
-      callTabs.current.set(callId, tab.id)
-      setResponse(tab.id, { callId, running: true, startedAt: Date.now(), headers: [], messages: [] })
-      return callId
-    }
-
-    if (server.kind === 'grpc' && schema.kind === 'grpc') {
-      const method = findMethod(schema, service, methodName)
-      if (!method) return `Method ${methodName} is not in ${service}.`
-      const body = tab.drafts[methodKey(service, method.name)] ?? defaultGrpcBody(method)
-      const callId = begin()
-      void window.api.startGrpcCall({ callId, server, service, method: method.name, body, metadata })
-      return null
-    }
-    if (server.kind === 'http' && schema.kind === 'http') {
-      const op = methodName === CUSTOM_OPERATION ? undefined : findOperation(schema, service, methodName)
-      const draft = tab.httpDrafts[methodKey(service, methodName)] ?? defaultHttpDraft(op)
-      const pathParams: Record<string, string> = {}
-      const query: KeyValue[] = []
-      const headers = [...metadata]
-      for (const p of op?.params ?? []) {
-        const value = draft.params[p.name] ?? ''
-        if (p.in === 'path') pathParams[p.name] = value
-        else if (value !== '') (p.in === 'query' ? query : headers).push({ key: p.name, value })
+    if (tab.id === activeTab?.id) {
+      const invalid = workspaceRef.current?.querySelector<HTMLTextAreaElement>('.request-pane textarea:invalid')
+      if (invalid) {
+        invalid.reportValidity()
+        return 'Fix the invalid JSON field before sending this request.'
       }
-      const callId = begin()
-      void window.api.startHttpCall({ callId, server, method: draft.method, path: draft.path, pathParams, query, headers, body: draft.body })
-      return null
     }
-    return 'The server and its loaded schema do not match; reload the server.'
+    const server = wsRef.current?.servers.find((s) => s.id === tab.serverId)
+    const call = prepareCall(tab, server, server && schemasRef.current[server.id])
+    if (typeof call === 'string') return call
+    const previous = responsesRef.current[tab.id]
+    if (previous?.running) void window.api.cancelCall(previous.callId)
+    const callId = newId()
+    callTabs.current.set(callId, tab.id)
+    setResponse(tab.id, {
+      callId, requestKey: requestKey(tab, call), running: true, startedAt: Date.now(), headers: [], messages: []
+    })
+    if (call.kind === 'grpc') void window.api.startGrpcCall({ callId, ...call.request })
+    else void window.api.startHttpCall({ callId, ...call.request })
+    return null
   }
 
   const send = () => {
@@ -414,7 +414,12 @@ export function App() {
     getSettings: () => settingsRef.current,
     getSchema: (serverId) => schemasRef.current[serverId],
     loadSchema,
-    getResponse: (tabId) => responsesRef.current[tabId],
+    getResponse: (tabId) => {
+      const w = wsRef.current!
+      const tab = w.tabs.find((t) => t.id === tabId)
+      const server = w.servers.find((s) => s.id === tab?.serverId)
+      return tab && matchingResponse(tab, responsesRef.current[tabId], server, server && schemasRef.current[server.id])
+    },
     saveServer: putServer,
     putTab: (tab, focus) =>
       updateWs((w) => {
@@ -433,6 +438,7 @@ export function App() {
         return { ...w, pages, ui }
       })
     },
+    openTab,
     closeTab,
     startCall
   }
@@ -517,11 +523,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const runningTabs = useMemo(
-    () => new Set(Object.entries(responses).filter(([, r]) => r.running).map(([id]) => id)),
-    [responses]
-  )
-
   if (!ws) return <div className="app loading" />
 
   let content: JSX.Element
@@ -532,15 +533,15 @@ export function App() {
         page={page}
         previewId={previewId}
         preview={preview}
-        request={preview && requestView(agentContext, preview)}
-        response={preview && responses[preview.id]}
+        schema={preview?.serverId ? schemas[preview.serverId] : undefined}
+        response={preview && visibleResponses[preview.id]}
         onMove={(move) => updateWs((w) => ({ ...w, pages: reorder(w.pages, move) }))}
         onSelect={(pageId) => {
           setPreviewId(undefined)
           updateUi({ pageId })
         }}
         onPreview={setPreviewId}
-        onKeep={keepRequest}
+        onOpen={openTab}
         onDelete={deletePage}
         onSettings={() => setSettingsOpen({})}
       />
@@ -585,7 +586,7 @@ export function App() {
           tab={activeTab}
           server={activeServer}
           schema={schema}
-          running={Boolean(activeResponse?.running)}
+          response={activeResponse}
           findMethodRequest={findMethodRequest}
           onSelectService={selectService}
           onSelectMethod={selectMethod}
@@ -626,7 +627,7 @@ export function App() {
         onSwitch={(pagesOpen) => updateUi({ pagesOpen })}
         activeTabId={ws.activeTabId}
         servers={ws.servers}
-        runningTabs={runningTabs}
+        responses={visibleResponses}
         sidebarCollapsed={Boolean(ws.ui?.sidebarCollapsed)}
         onToggleSidebar={toggleSidebar}
         onActivate={(id) => updateWs((w) => ({ ...w, activeTabId: id }))}
@@ -651,7 +652,18 @@ export function App() {
               onOpenSettings={() => setSettingsOpen({})}
             />
           )}
-          <div className="workspace">{content}</div>
+          <div
+            className="workspace"
+            ref={workspaceRef}
+            onChange={(event) => {
+              // Invalid nested JSON stays local to the form until it parses.
+              if (activeTab && event.target instanceof HTMLTextAreaElement && !event.target.validity.valid) {
+                clearResponse(activeTab.id)
+              }
+            }}
+          >
+            {content}
+          </div>
         </div>
       )}
       {settingsOpen && (

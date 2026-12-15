@@ -14,12 +14,13 @@ import type {
   TabState,
   Workspace
 } from '@shared/types'
-import { CUSTOM_OPERATION } from '@shared/types'
+import { CUSTOM_OPERATION, httpBody } from '@shared/types'
 import { describeMethod, methodKind } from '@shared/describe'
 import type { Settings } from '@shared/settings'
 import type { ResponseState, SchemaState } from './model'
-import { defaultGrpcBody, defaultHttpDraft, findOperation, methodKey, newId, newTab, serverLabel, tabTitle } from './model'
+import { defaultGrpcBody, defaultHttpDraft, findMethod, findOperation, methodKey, newId, newTab, serverLabel, tabTitle } from './model'
 import { linkedTabs } from './pages'
+import { runStatus } from './requests'
 
 export interface AgentContext {
   getWorkspace(): Workspace
@@ -32,6 +33,7 @@ export interface AgentContext {
   // Adds the tab, or replaces the one with the same id.
   putTab(tab: TabState, focus: boolean): void
   putPage(page: AgentPage, focus: boolean): void
+  openTab(tabId: string): void
   closeTab(tabId: string): void
   // Starts the tab's request; returns an error message when it cannot start.
   startCall(tab: TabState): string | null
@@ -217,6 +219,7 @@ function tabSummary(ctx: AgentContext, tab: TabState) {
     tab: tab.id,
     hidden: Boolean(tab.hidden),
     link: `grpcai://tabs/${tab.id}`,
+    open_link: `grpcai://requests/${tab.id}`,
     title: tabTitle(tab, server),
     ...(tab.description ? { description: tab.description } : {}),
     server: server ? serverLabel(server) : null,
@@ -225,6 +228,7 @@ function tabSummary(ctx: AgentContext, tab: TabState) {
     method: tab.method === CUSTOM_OPERATION ? 'custom' : (tab.method ?? null),
     active: ws.activeTabId === tab.id,
     created_by: tab.createdBy ?? 'user',
+    run_status: runStatus(resp),
     last_run: resp
       ? {
           status: resp.running ? 'running' : resp.end?.ok ? 'ok' : 'error',
@@ -244,10 +248,11 @@ export function requestView(ctx: AgentContext, tab: TabState) {
     const state = ctx.getSchema(server.id)
     const op = state?.status === 'ready' && state.schema.kind === 'http' ? findOperation(state.schema, tab.service, tab.method) : undefined
     const draft = tab.httpDrafts[key] ?? defaultHttpDraft(op)
-    return { method: draft.method, path: draft.path, params: draft.params, body: draft.body ? parseMaybeJson(draft.body) : null }
+    return { method: draft.method, path: draft.path, params: draft.params, body: httpBody(draft) ? parseMaybeJson(draft.body) : null }
   }
-  const text = tab.drafts[key]
-  return text === undefined ? {} : parseMaybeJson(text)
+  const state = ctx.getSchema(tab.serverId)
+  const method = state?.status === 'ready' && state.schema.kind === 'grpc' ? findMethod(state.schema, tab.service, tab.method) : undefined
+  return parseMaybeJson(tab.drafts[key] ?? (method ? defaultGrpcBody(method) : '{}'))
 }
 
 function metadataView(tab: TabState): Record<string, string> {
@@ -355,6 +360,7 @@ async function prepareTab(ctx: AgentContext, args: Args): Promise<{ tab: TabStat
   let tab: TabState = existing
     ? { ...existing }
     : { ...newTab(ctx.getSettings().newTabView), createdBy: 'agent', hidden: optBool(args, 'hidden') }
+  if (existing && !existing.createdBy) tab.agentPrepared = true
   tab.serverId = server.id
 
   const serviceRef = optString(args, 'service')
@@ -410,8 +416,13 @@ async function prepareTab(ctx: AgentContext, args: Args): Promise<{ tab: TabStat
 
 async function waitForResult(ctx: AgentContext, tab: TabState, seconds: number): Promise<void> {
   const deadline = Date.now() + seconds * 1000
-  await sleep(50)
-  while (ctx.getResponse(tab.id)?.running && Date.now() < deadline) await sleep(100)
+  const callId = ctx.getResponse(tab.id)?.callId
+  while (true) {
+    const current = ctx.getResponse(tab.id)
+    if (current?.callId !== callId) fail('The request changed or another call replaced this run.')
+    if (!current?.running || Date.now() >= deadline) return
+    await sleep(100)
+  }
 }
 
 function pageSummary(page: AgentPage) {
@@ -513,6 +524,12 @@ export async function runTool(ctx: AgentContext, tool: string, args: Args): Prom
 
     case 'list_tabs':
       return { tabs: ws.tabs.map((t) => tabSummary(ctx, t)) }
+
+    case 'open_tab': {
+      const tab = findTab(ws, reqString(args, 'tab'))
+      ctx.openTab(tab.id)
+      return tabSummary(ctx, findTab(ctx.getWorkspace(), tab.id))
+    }
 
     case 'get_tab': {
       const tab = findTab(ws, optString(args, 'tab') ?? 'active')

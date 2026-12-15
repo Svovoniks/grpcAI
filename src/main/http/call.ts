@@ -2,7 +2,7 @@
 // proxy settings and certificate store.
 
 import { net } from 'electron'
-import type { CallEvent, HttpCallRequest } from '@shared/types'
+import { httpBody, type CallEvent, type HttpCallRequest } from '@shared/types'
 
 type Emit = (event: CallEvent) => void
 
@@ -63,11 +63,16 @@ export async function startHttpCall(req: HttpCallRequest, emit: Emit): Promise<v
 
   const method = req.method.toUpperCase()
   const headers = new Headers()
-  for (const { key, value } of req.headers) {
-    if (key.trim()) headers.append(key.trim(), value)
+  try {
+    for (const { key, value } of req.headers) {
+      if (key.trim()) headers.append(key.trim(), value)
+    }
+  } catch (e) {
+    end(-1, 'CLIENT_ERROR', false, (e as Error).message)
+    return
   }
-  const sendBody = method !== 'GET' && method !== 'HEAD' && req.body?.trim()
-  if (sendBody && !headers.has('content-type')) headers.set('content-type', 'application/json')
+  const body = httpBody(req)
+  if (body && !headers.has('content-type')) headers.set('content-type', 'application/json')
 
   const controller = new AbortController()
   active.set(req.callId, controller)
@@ -78,7 +83,7 @@ export async function startHttpCall(req: HttpCallRequest, emit: Emit): Promise<v
     const res = await net.fetch(url, {
       method,
       headers,
-      body: sendBody ? req.body : undefined,
+      body,
       signal: controller.signal
     })
     emit({ callId: req.callId, type: 'headers', entries: [...res.headers.entries()].map(([key, value]) => ({ key, value })) })

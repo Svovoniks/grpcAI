@@ -1,14 +1,15 @@
 import { useMemo } from 'react'
-import type { GrpcSchema, HttpSchema, ServerConfig, TabState } from '@shared/types'
+import type { GrpcSchema, HttpSchema, ResponseState, ServerConfig, TabState } from '@shared/types'
 import { CUSTOM_OPERATION } from '@shared/types'
-import { findService, serverLabel, streamingLabel } from '../model'
+import { findService, isAgentRequest, serverLabel, streamingLabel } from '../model'
+import { RunMark } from './RunMark'
 import { SearchSelect, type PickerOption } from './SearchSelect'
 
 interface Props {
   tab: TabState
   server: ServerConfig
   schema: GrpcSchema | HttpSchema
-  running: boolean
+  response?: ResponseState
   findMethodRequest: number
   onSelectService: (service: string) => void
   onSelectMethod: (method: string) => void
@@ -46,7 +47,7 @@ export function RequestBar({
   tab,
   server,
   schema,
-  running,
+  response,
   findMethodRequest,
   onSelectService,
   onSelectMethod,
@@ -84,7 +85,8 @@ export function RequestBar({
         openRequest={findMethodRequest}
         onChange={onSelectMethod}
       />
-      {running ? (
+      {isAgentRequest(tab) && <RunMark response={response} />}
+      {response?.running ? (
         <button className="btn primary" onClick={onCancel}>
           Cancel
         </button>
