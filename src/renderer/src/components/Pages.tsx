@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { AgentPage, ResponseState, TabState, Workspace } from '@shared/types'
 import { CUSTOM_OPERATION, httpBody } from '@shared/types'
 import { useReorder } from '../hooks/useReorder'
@@ -25,6 +25,9 @@ interface Props {
   onSettings: () => void
 }
 
+// Keep positions across unmounts without retaining deleted or replaced reports.
+const reportPositions = new WeakMap<AgentPage, ScrollToOptions>()
+
 const reportHead = `<!doctype html>
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
@@ -43,6 +46,12 @@ function Report({ page, onPreview, onOpen, onRunLinks }: Pick<Props, 'onPreview'
   page: AgentPage
   onRunLinks: (present: boolean) => void
 }) {
+  const scroller = useRef<Element | null>(null)
+  useLayoutEffect(() => () => {
+    const el = scroller.current
+    if (el) reportPositions.set(page, { top: el.scrollTop, left: el.scrollLeft })
+  }, [page])
+
   // Same-origin access lets the parent handle links while the sandbox disables scripts.
   return (
     <iframe
@@ -53,6 +62,9 @@ function Report({ page, onPreview, onOpen, onRunLinks }: Pick<Props, 'onPreview'
       onLoad={(event) => {
         const doc = event.currentTarget.contentDocument
         if (!doc) return
+        scroller.current = doc.scrollingElement
+        const position = reportPositions.get(page)
+        if (position) scroller.current?.scrollTo({ ...position, behavior: 'instant' })
         const links = doc.querySelectorAll('a[href],area[href]')
         onRunLinks([...links].some((link) => tabLink(link.getAttribute('href'))?.action === 'run'))
         doc.addEventListener('auxclick', (e) => e.preventDefault())

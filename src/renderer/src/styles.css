@@ -1707,10 +1707,6 @@ textarea.input {
   color: var(--accent);
 }
 
-.tabs[hidden] {
-  display: none;
-}
-
 [data-reorder-id] {
   cursor: grab;
   user-select: none;

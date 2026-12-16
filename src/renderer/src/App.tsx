@@ -651,7 +651,7 @@ export function App() {
         responses={visibleResponses}
         sidebarCollapsed={Boolean(ws.ui?.sidebarCollapsed)}
         onToggleSidebar={toggleSidebar}
-        onActivate={(id) => updateWs((w) => ({ ...w, activeTabId: id }))}
+        onActivate={openTab}
         onMove={(move) => updateWs((w) => ({ ...w, tabs: reorder(w.tabs, move) }))}
         onRename={(id, title) => updateTab(id, (t) => ({ ...t, title: title || undefined }))}
         onClose={closeTab}

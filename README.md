@@ -10,7 +10,7 @@ Desktop client for calling gRPC and HTTP services, in the spirit of grpcui. Buil
 - **Metadata** to send, plus response headers and trailers shown under the response.
 - **TLS**: system certificates by default (corporate CAs work), custom CA, client certificates, hostname check override and `:authority` override.
 - **HTTP**: any base URL, with an optional OpenAPI 3 or Swagger 2 document (URL or file) whose operations are grouped by tag. Free-form custom requests are always available.
-- **Requests** holds independent gRPC and HTTP tabs.
+- **Requests** holds independent gRPC and HTTP tabs. Open tabs stay visible in Pages. Click any tab to switch straight to that request.
 - **Pages** shows agent-written HTML reports. Select a request link to inspect its draft and latest response below the report. Choose **Open in Requests** to switch to its tab, or **Keep** to add it while staying on the report.
 
 ## Install and updates

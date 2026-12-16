@@ -119,7 +119,7 @@ export function TitleBar({
           <line x1="6" y1="1" x2="6" y2="13" stroke="currentColor" strokeWidth="1.5" />
         </svg>
       </button>
-      <div className="tabs" hidden={pagesOpen} ref={tabsRef} {...reorder.list}>
+      <div className="tabs" ref={tabsRef} {...reorder.list}>
         {tabs.map((tab) => {
           const server = servers.find((s) => s.id === tab.serverId)
           const title = tabTitle(tab, server)
@@ -131,7 +131,7 @@ export function TitleBar({
             <div
               key={tab.id}
               {...reorder.item(tab.id)}
-              className={`tab ${tab.id === activeTabId ? 'active' : ''}`}
+              className={`tab ${!pagesOpen && tab.id === activeTabId ? 'active' : ''}`}
               onClick={() => onActivate(tab.id)}
               onAuxClick={(e) => e.button === 1 && onClose(tab.id)}
               title={tooltip}
