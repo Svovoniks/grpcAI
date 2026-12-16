@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { Activity, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import type { AppInfo } from '@shared/settings'
 import type { AgentPage, AgentRequest, CallEvent, InboxCommand, ServerConfig, TabState, UiState, Workspace } from '@shared/types'
 import { CUSTOM_OPERATION } from '@shared/types'
@@ -105,6 +105,7 @@ export function App() {
   const [schemas, setSchemas] = useState<Record<string, SchemaState>>({})
   const [responses, setResponses] = useState<Record<string, ResponseState>>({})
   const [previewId, setPreviewId] = useState<string>()
+  const [pagesSidebarCollapsed, setPagesSidebarCollapsed] = useState(false)
   const workspaceRef = useRef<HTMLDivElement>(null)
   const [dialog, setDialog] = useState<{ server?: ServerConfig } | null>(null)
   const [findMethodRequest, setFindMethodRequest] = useState(0)
@@ -210,6 +211,7 @@ export function App() {
       const w = ensureActiveTab(workspace, prefs.newTabView)
       responsesRef.current = saved
       setResponses(saved)
+      setPagesSidebarCollapsed(Boolean(w.ui?.sidebarCollapsed))
       wsRef.current = w
       setWs(w)
       scheduleSave()
@@ -241,7 +243,7 @@ export function App() {
 
   const pagesOpen = Boolean(ws?.ui?.pagesOpen)
   const page = ws?.pages.find((p) => p.id === ws.ui?.pageId) ?? ws?.pages[0]
-  const preview = pagesOpen && previewId ? ws?.tabs.find((t) => t.id === previewId) : undefined
+  const preview = previewId ? ws?.tabs.find((t) => t.id === previewId) : undefined
   useEffect(() => {
     if (pagesOpen) setFindMethodRequest(0)
   }, [pagesOpen])
@@ -481,7 +483,10 @@ export function App() {
   }
 
   const updateUi = (patch: Partial<UiState>) => updateWs((w) => ({ ...w, ui: { ...w.ui, ...patch } }))
-  const toggleSidebar = () => updateWs((w) => ({ ...w, ui: { ...w.ui, sidebarCollapsed: !w.ui?.sidebarCollapsed } }))
+  const toggleSidebar = () => {
+    if (pagesOpen) setPagesSidebarCollapsed((collapsed) => !collapsed)
+    else updateWs((w) => ({ ...w, ui: { ...w.ui, sidebarCollapsed: !w.ui?.sidebarCollapsed } }))
+  }
 
   // Menu, keyboard, CLI and agent handlers always call the latest closures.
   const actions = useRef({
@@ -556,28 +561,7 @@ export function App() {
   if (!ws) return <div className="app loading" />
 
   let content: JSX.Element
-  if (pagesOpen) {
-    content = (
-      <Pages
-        workspace={ws}
-        page={page}
-        previewId={previewId}
-        preview={preview}
-        schema={preview?.serverId ? schemas[preview.serverId] : undefined}
-        response={preview && visibleResponses[preview.id]}
-        onMove={(move) => updateWs((w) => ({ ...w, pages: reorder(w.pages, move) }))}
-        onSelect={(pageId) => {
-          setPreviewId(undefined)
-          updateUi({ pageId })
-        }}
-        onPreview={setPreviewId}
-        canRun={settingsLoaded && settings.agentsCanRun}
-        onOpen={openTab}
-        onDelete={deletePage}
-        onSettings={() => setSettingsOpen({})}
-      />
-    )
-  } else if (!activeTab || !activeServer) {
+  if (!activeTab || !activeServer) {
     content = (
       <div className="placeholder">
         {ws.servers.length === 0 ? (
@@ -659,7 +643,7 @@ export function App() {
         activeTabId={ws.activeTabId}
         servers={ws.servers}
         responses={visibleResponses}
-        sidebarCollapsed={Boolean(ws.ui?.sidebarCollapsed)}
+        sidebarCollapsed={pagesOpen ? pagesSidebarCollapsed : Boolean(ws.ui?.sidebarCollapsed)}
         onToggleSidebar={toggleSidebar}
         onActivate={openTab}
         onMove={(move) => updateWs((w) => ({ ...w, tabs: reorder(w.tabs, move) }))}
@@ -667,9 +651,28 @@ export function App() {
         onClose={closeTab}
         onNew={openNewTab}
       />
-      {pagesOpen ? (
-        content
-      ) : (
+      <Activity mode={pagesOpen ? 'visible' : 'hidden'}>
+        <Pages
+          workspace={ws}
+          collapsed={pagesSidebarCollapsed}
+          page={page}
+          previewId={previewId}
+          preview={preview}
+          schema={preview?.serverId ? schemas[preview.serverId] : undefined}
+          response={preview && visibleResponses[preview.id]}
+          onMove={(move) => updateWs((w) => ({ ...w, pages: reorder(w.pages, move) }))}
+          onSelect={(pageId) => {
+            setPreviewId(undefined)
+            updateUi({ pageId })
+          }}
+          onPreview={setPreviewId}
+          canRun={settingsLoaded && settings.agentsCanRun}
+          onOpen={openTab}
+          onDelete={deletePage}
+          onSettings={() => setSettingsOpen({})}
+        />
+      </Activity>
+      {!pagesOpen && (
         <div className={`main ${ws.ui?.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
           {!ws.ui?.sidebarCollapsed && (
             <Sidebar

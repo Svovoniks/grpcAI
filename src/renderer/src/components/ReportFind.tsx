@@ -106,11 +106,15 @@ export function ReportFind({ doc }: { doc: Document }) {
   }, [doc, matches])
 
   const active = matches[current]
+  const previousMatch = useRef<Range | undefined>(undefined)
   useLayoutEffect(() => {
+    // Returning to Pages restores highlights without scrolling back to the match.
+    const changed = active !== previousMatch.current
+    previousMatch.current = active
     if (!active) return
     const highlights = doc.defaultView!.CSS.highlights
     highlights.set('current', new Highlight(active))
-    reveal(active)
+    if (changed) reveal(active)
     return () => { highlights.delete('current') }
   }, [doc, active])
 

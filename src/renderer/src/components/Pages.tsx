@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { Activity, useLayoutEffect, useRef, useState } from 'react'
 import type { AgentPage, ResponseState, TabState, Workspace } from '@shared/types'
 import { CUSTOM_OPERATION, httpBody } from '@shared/types'
 import { useReorder } from '../hooks/useReorder'
@@ -12,6 +12,7 @@ import { ResponsePane } from './ResponsePane'
 
 interface Props {
   workspace: Workspace
+  collapsed: boolean
   page?: AgentPage
   previewId?: string
   preview?: TabState
@@ -45,16 +46,19 @@ const reportHead = `<!doctype html>
   ::highlight(current) { background-color: #ff9933; color: #171717 }
 </style>`
 
-function Report({ page, onPreview, onOpen, onRunLinks }: Pick<Props, 'onPreview' | 'onOpen'> & {
+function Report({ page, onPreview, onOpen, onRunLinks, onField }: Pick<Props, 'onPreview' | 'onOpen'> & {
   page: AgentPage
   onRunLinks: (present: boolean) => void
+  onField: (event: Event) => void
 }) {
   const [doc, setDoc] = useState<Document>()
-  const scroller = useRef<Element | null>(null)
-  useLayoutEffect(() => () => {
-    const el = scroller.current
-    if (el) reportPositions.set(page, { top: el.scrollTop, left: el.scrollLeft })
-  }, [page])
+  useLayoutEffect(() => {
+    const el = doc?.scrollingElement
+    if (!el) return
+    const position = reportPositions.get(page)
+    if (position) el.scrollTo({ ...position, behavior: 'instant' })
+    return () => { reportPositions.set(page, { top: el.scrollTop, left: el.scrollLeft }) }
+  }, [page, doc])
 
   // Same-origin access lets the parent handle links while the sandbox disables scripts.
   return (
@@ -69,9 +73,8 @@ function Report({ page, onPreview, onOpen, onRunLinks }: Pick<Props, 'onPreview'
           const doc = event.currentTarget.contentDocument
           if (!doc) return
           setDoc(doc)
-          scroller.current = doc.scrollingElement
-          const position = reportPositions.get(page)
-          if (position) scroller.current?.scrollTo({ ...position, behavior: 'instant' })
+          doc.addEventListener('focusin', onField)
+          doc.addEventListener('pointerdown', onField)
           const links = doc.querySelectorAll('a[href],area[href]')
           onRunLinks([...links].some((link) => tabLink(link.getAttribute('href'))?.action === 'run'))
           doc.addEventListener('auxclick', (e) => e.preventDefault())
@@ -90,9 +93,10 @@ function Report({ page, onPreview, onOpen, onRunLinks }: Pick<Props, 'onPreview'
   )
 }
 
-export function Pages({ workspace, page, previewId, preview, response, schema, canRun, onSelect, onMove, onPreview, onOpen, onDelete, onSettings }: Props) {
+export function Pages({ workspace, collapsed, page, previewId, preview, response, schema, canRun, onSelect, onMove, onPreview, onOpen, onDelete, onSettings }: Props) {
   const [query, setQuery] = useState('')
   const [hasRunLinks, setHasRunLinks] = useState(false)
+  const field = useRef<WeakRef<HTMLElement> | null>(null)
   const reorder = useReorder('vertical', onMove)
   const visible = workspace.pages.filter((p) => p.title.toLowerCase().includes(query.trim().toLowerCase()))
   const server = workspace.servers.find((s) => s.id === preview?.serverId)
@@ -103,12 +107,22 @@ export function Pages({ workspace, page, previewId, preview, response, schema, c
   const target = http ? `${http.method} ${http.path}` : [preview?.service, preview?.method].filter((s) => s && s !== CUSTOM_OPERATION).join(' / ')
   const body = http ? httpBody(http) : draft?.body ?? preview?.drafts[key]
   const params = preview?.httpDrafts[key]?.params
-  const collapsed = workspace.ui?.sidebarCollapsed
+
+  function rememberField(event: { target: EventTarget | null }) {
+    const target = event.target as HTMLElement
+    // A field must not keep a replaced report document alive.
+    field.current = target.matches('input, textarea, select') || target.isContentEditable ? new WeakRef(target) : null
+  }
+
+  const focusHandlers = { onFocusCapture: rememberField, onPointerDownCapture: rememberField }
+  useLayoutEffect(() => {
+    if (!document.querySelector('.modal-backdrop')) field.current?.deref()?.focus({ preventScroll: true })
+  }, [])
 
   return (
     <>
-      <div className={`main ${collapsed ? 'sidebar-collapsed' : ''}`}>
-        {!collapsed && (
+      <div className={`main ${collapsed ? 'sidebar-collapsed' : ''}`} {...focusHandlers}>
+        <Activity mode={collapsed ? 'hidden' : 'visible'}>
           <aside className="sidebar">
             <input className="input search" placeholder="Search pages" value={query} onChange={(e) => setQuery(e.target.value)} />
             <div className="server-list" {...reorder.list}>
@@ -137,7 +151,7 @@ export function Pages({ workspace, page, previewId, preview, response, schema, c
               <button className="add-server" onClick={onSettings}>Settings</button>
             </div>
           </aside>
-        )}
+        </Activity>
         <div className="workspace">
           {page ? (
             <>
@@ -152,7 +166,7 @@ export function Pages({ workspace, page, previewId, preview, response, schema, c
                 )}
                 <button className="link" onClick={() => onDelete(page)}>Delete page</button>
               </div>
-              <Report key={page.id} page={page} onPreview={onPreview} onOpen={onOpen} onRunLinks={setHasRunLinks} />
+              <Report key={page.id} page={page} onPreview={onPreview} onOpen={onOpen} onRunLinks={setHasRunLinks} onField={rememberField} />
             </>
           ) : (
             <div className="placeholder">
@@ -163,7 +177,7 @@ export function Pages({ workspace, page, previewId, preview, response, schema, c
         </div>
       </div>
       {previewId && (
-        <div className="request-preview" key={previewId}>
+        <div className="request-preview" key={previewId} {...focusHandlers}>
           <div className="report-bar">
             {preview ? (
               <>
