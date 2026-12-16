@@ -1,9 +1,11 @@
 import type { AgentPage, ResponseState, TabState, Workspace } from '@shared/types'
 import { isAgentRequest, newTab } from './model'
 
-export function tabLink(href: string | null) {
-  const match = href?.match(/^grpcai:\/\/(tabs|requests)\/([a-zA-Z0-9_-]+)$/)
-  if (match) return { id: match[2], direct: match[1] === 'requests' }
+export type OpenAction = 'open' | 'keep' | 'run'
+
+export function tabLink(href: string | null): { id: string; action: 'preview' | 'open' | 'run' } | undefined {
+  const match = href?.match(/^grpcai:\/\/(tabs|requests|run)\/([a-zA-Z0-9_-]+)$/)
+  if (match) return { id: match[2], action: match[1] === 'tabs' ? 'preview' : match[1] === 'requests' ? 'open' : 'run' }
 }
 
 export function linkedTabs(html: string): string[] {
@@ -30,12 +32,12 @@ export function ensureActiveTab(ws: Workspace, view: TabState['view'], index = 0
   return { ...ws, tabs: [...ws.tabs, tab], activeTabId: tab.id }
 }
 
-export function openRequest(ws: Workspace, id: string, stayOnPage = false): Workspace {
+export function openRequest(ws: Workspace, id: string, action: OpenAction = 'open'): Workspace {
   return {
     ...ws,
     tabs: ws.tabs.map((t) => (t.id === id && t.hidden ? { ...t, hidden: false } : t)),
     activeTabId: id,
-    ui: { ...ws.ui, pagesOpen: stayOnPage }
+    ui: { ...ws.ui, pagesOpen: action === 'keep' }
   }
 }
 

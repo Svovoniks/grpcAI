@@ -49,6 +49,8 @@ describe('run marks', () => {
     const draft = { method: op.method, path: op.path, params: { id: '1' }, body: '{"a":1}' }
     const request = { ...tab, method: op.id, httpDrafts: { 'Demo/Update': draft } }
     const reply = completed(request, http, state)
+    const removed: SchemaState = { status: 'ready', schema: { kind: 'http', warnings: [], groups: [] } }
+    expect(prepareCall(request, http, removed)).toBe('Operation Update is not in Demo.')
     for (const patch of [{ method: 'PUT' }, { path: '/more' }, { params: { id: '2' } }, { body: '{}' }]) {
       const updated = { ...request, httpDrafts: { 'Demo/Update': { ...draft, ...patch } } }
       expect(matchingResponse(updated, reply, http, state)).toBeUndefined()

@@ -22,6 +22,7 @@ export function prepareCall(tab: TabState, server?: ServerConfig, state?: Schema
   }
   if (server.kind === 'http' && schema.kind === 'http') {
     const op = method === CUSTOM_OPERATION ? undefined : findOperation(schema, service, method)
+    if (method !== CUSTOM_OPERATION && !op) return `Operation ${method} is not in ${service}.`
     const draft = tab.httpDrafts[key] ?? defaultHttpDraft(op)
     const pathParams: Record<string, string> = {}
     const query: KeyValue[] = []

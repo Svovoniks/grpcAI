@@ -220,6 +220,7 @@ function tabSummary(ctx: AgentContext, tab: TabState) {
     hidden: Boolean(tab.hidden),
     link: `grpcai://tabs/${tab.id}`,
     open_link: `grpcai://requests/${tab.id}`,
+    run_link: `grpcai://run/${tab.id}`,
     title: tabTitle(tab, server),
     ...(tab.description ? { description: tab.description } : {}),
     server: server ? serverLabel(server) : null,

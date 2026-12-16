@@ -36,10 +36,13 @@ describe('report requests', () => {
     const result = await runTool(ctx, tool, { server: 'api', method: 'custom', hidden: true, focus: true })
     expect(putTab).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }), false)
     const tab = putTab.mock.calls[0][0]
-    const summary = { link: `grpcai://tabs/${tab.id}`, open_link: `grpcai://requests/${tab.id}`, hidden: true }
+    const summary = {
+      link: `grpcai://tabs/${tab.id}`, open_link: `grpcai://requests/${tab.id}`, run_link: `grpcai://run/${tab.id}`, hidden: true
+    }
     expect(result).toMatchObject(tool === 'run_query' ? summary : { opened: summary })
-    expect(tabLink(summary.link)).toEqual({ id: tab.id, direct: false })
-    expect(tabLink(summary.open_link)).toEqual({ id: tab.id, direct: true })
+    expect(tabLink(summary.link)).toEqual({ id: tab.id, action: 'preview' })
+    expect(tabLink(summary.open_link)).toEqual({ id: tab.id, action: 'open' })
+    expect(tabLink(summary.run_link)).toEqual({ id: tab.id, action: 'run' })
   })
 
   it('opens a hidden draft without sending, even with agent runs disabled', async () => {
@@ -69,10 +72,20 @@ describe('report requests', () => {
     expect(ctx.startCall).not.toHaveBeenCalled()
   })
 
+  it('opens the linked draft in Requests for a run without duplicating the tab', () => {
+    const opened = openRequest({ ...ws, ui: { pagesOpen: true } }, hidden.id, 'run')
+    expect(opened.activeTabId).toBe(hidden.id)
+    expect(opened.ui?.pagesOpen).toBe(false)
+    expect(opened.tabs).toEqual([manual, { ...hidden, hidden: false }, kept])
+    expect(openRequest(opened, hidden.id, 'run')).toEqual(opened)
+  })
+
   it('only accepts direct internal request links', () => {
     expect(tabLink('https://example.com/grpcai://tabs/id')).toBeUndefined()
     expect(tabLink('grpcai://tabs/id/send')).toBeUndefined()
     expect(tabLink('grpcai://requests/id?run=true')).toBeUndefined()
+    expect(tabLink('grpcai://run/id?body=changed')).toBeUndefined()
+    expect(tabLink('grpcai://run/')).toBeUndefined()
   })
 
   it('keeps linked requests accessible when closing the last visible tab', () => {

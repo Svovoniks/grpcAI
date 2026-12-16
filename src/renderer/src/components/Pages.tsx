@@ -3,7 +3,7 @@ import type { AgentPage, ResponseState, TabState, Workspace } from '@shared/type
 import { CUSTOM_OPERATION, httpBody } from '@shared/types'
 import { useReorder } from '../hooks/useReorder'
 import { methodKey, serverLabel, tabTitle, type Move, type SchemaState } from '../model'
-import { tabLink } from '../pages'
+import { tabLink, type OpenAction } from '../pages'
 import { prepareCall } from '../requests'
 import { JsonView } from './JsonView'
 import { RunMark } from './RunMark'
@@ -19,7 +19,8 @@ interface Props {
   onSelect: (id: string) => void
   onMove: (move: Move) => void
   onPreview: (id?: string) => void
-  onOpen: (id: string, stayOnPage?: boolean) => void
+  canRun: boolean
+  onOpen: (id: string, action?: OpenAction) => void
   onDelete: (page: AgentPage) => void
   onSettings: () => void
 }
@@ -32,12 +33,16 @@ const reportHead = `<!doctype html>
   body { margin: 24px; font: 14px/1.55 system-ui, sans-serif; color: light-dark(#1d2129, #e4e6eb); overflow-wrap: anywhere }
   h1, h2, h3 { line-height: 1.25; letter-spacing: -.025em }
   a { color: var(--accent); text-underline-offset: 3px }
+  a[href^="grpcai://run/"]::before { content: "▶ "; font-size: .85em }
   table { width: 100%; border-collapse: collapse }
   td, th { text-align: left; padding: 8px; border-bottom: 1px solid var(--line) }
   pre { overflow: auto }
 </style>`
 
-function Report({ page, onPreview, onOpen }: Pick<Props, 'onPreview' | 'onOpen'> & { page: AgentPage }) {
+function Report({ page, onPreview, onOpen, onRunLinks }: Pick<Props, 'onPreview' | 'onOpen'> & {
+  page: AgentPage
+  onRunLinks: (present: boolean) => void
+}) {
   // Same-origin access lets the parent handle links while the sandbox disables scripts.
   return (
     <iframe
@@ -48,22 +53,26 @@ function Report({ page, onPreview, onOpen }: Pick<Props, 'onPreview' | 'onOpen'>
       onLoad={(event) => {
         const doc = event.currentTarget.contentDocument
         if (!doc) return
+        const links = doc.querySelectorAll('a[href],area[href]')
+        onRunLinks([...links].some((link) => tabLink(link.getAttribute('href'))?.action === 'run'))
         doc.addEventListener('auxclick', (e) => e.preventDefault())
         doc.addEventListener('click', (e) => {
           const link = (e.target as Element).closest('a,area')
           if (!link) return
           e.preventDefault()
           const target = tabLink(link.getAttribute('href'))
-          if (target?.direct) onOpen(target.id)
-          else if (target) onPreview(target.id)
+          if (!target || (target.action === 'run' && !e.isTrusted)) return
+          if (target.action === 'preview') onPreview(target.id)
+          else onOpen(target.id, target.action)
         })
       }}
     />
   )
 }
 
-export function Pages({ workspace, page, previewId, preview, response, schema, onSelect, onMove, onPreview, onOpen, onDelete, onSettings }: Props) {
+export function Pages({ workspace, page, previewId, preview, response, schema, canRun, onSelect, onMove, onPreview, onOpen, onDelete, onSettings }: Props) {
   const [query, setQuery] = useState('')
+  const [hasRunLinks, setHasRunLinks] = useState(false)
   const reorder = useReorder('vertical', onMove)
   const visible = workspace.pages.filter((p) => p.title.toLowerCase().includes(query.trim().toLowerCase()))
   const server = workspace.servers.find((s) => s.id === preview?.serverId)
@@ -116,9 +125,14 @@ export function Pages({ workspace, page, previewId, preview, response, schema, o
                 <span className="agent-mark">✦</span>
                 <strong className="tab-title">{page.title}</strong>
                 <span className="spacer" />
+                {hasRunLinks && (
+                  <span className="muted small">
+                    {canRun ? 'Links marked ▶ send immediately' : 'Agent runs are off. ▶ links open drafts only.'}
+                  </span>
+                )}
                 <button className="link" onClick={() => onDelete(page)}>Delete page</button>
               </div>
-              <Report key={page.id} page={page} onPreview={onPreview} onOpen={onOpen} />
+              <Report key={page.id} page={page} onPreview={onPreview} onOpen={onOpen} onRunLinks={setHasRunLinks} />
             </>
           ) : (
             <div className="placeholder">
@@ -140,7 +154,7 @@ export function Pages({ workspace, page, previewId, preview, response, schema, o
                 <span className="spacer" />
                 <RunMark response={response} />
                 {preview.hidden && (
-                  <button className="link" title="Keep in Requests and stay on this page" onClick={() => onOpen(preview.id, true)}>Keep</button>
+                  <button className="link" title="Keep in Requests and stay on this page" onClick={() => onOpen(preview.id, 'keep')}>Keep</button>
                 )}
                 <button className="btn primary small" onClick={() => onOpen(preview.id)}>Open in Requests</button>
               </>

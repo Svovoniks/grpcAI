@@ -3,7 +3,7 @@ import type { AppInfo } from '@shared/settings'
 import type { AgentPage, AgentRequest, CallEvent, InboxCommand, ServerConfig, TabState, UiState, Workspace } from '@shared/types'
 import { CUSTOM_OPERATION } from '@shared/types'
 import { runTool, ToolError, type AgentContext } from './agent'
-import { closeRequest, ensureActiveTab, isLinked, openRequest, removePage, savedWorkspace } from './pages'
+import { closeRequest, ensureActiveTab, isLinked, openRequest, removePage, savedWorkspace, type OpenAction } from './pages'
 import { matchingResponse, prepareCall, requestKey } from './requests'
 import { Pages } from './components/Pages'
 import { RequestBar } from './components/RequestBar'
@@ -114,6 +114,7 @@ export function App() {
   const wsRef = useRef<Workspace | null>(null)
   const schemasRef = useRef<Record<string, SchemaState>>({})
   const responsesRef = useRef<Record<string, ResponseState>>({})
+  const pendingRun = useRef<{ tab: TabState; server: ServerConfig } | null>(null)
   const callTabs = useRef(new Map<string, string>())
   const schemaLoads = useRef(new Map<string, number>())
 
@@ -323,12 +324,20 @@ export function App() {
     updateWs(() => next)
   }
 
-  const openTab = (id: string, stayOnPage = false) => {
-    if (!wsRef.current?.tabs.some((t) => t.id === id)) {
+  const openTab = (id: string, action: OpenAction = 'open') => {
+    const current = wsRef.current!
+    const next = openRequest(current, id, action)
+    const tab = next.tabs.find((t) => t.id === id)
+    if (!tab) {
       setPreviewId(id)
       return
     }
-    updateWs((w) => openRequest(w, id, stayOnPage))
+    pendingRun.current = null
+    if (action === 'run' && settingsRef.current.agentsCanRun && !responsesRef.current[id]?.running) {
+      const server = next.servers.find((s) => s.id === tab.serverId)
+      if (server) pendingRun.current = { tab, server }
+    }
+    updateWs(() => next)
   }
 
   const startCall = (tab: TabState): string | null => {
@@ -353,6 +362,17 @@ export function App() {
     else void window.api.startHttpCall({ callId, ...call.request })
     return null
   }
+
+  // Wait for the selected tab and its schema. Never send a replacement draft.
+  useEffect(() => {
+    const pending = pendingRun.current
+    if (!pending) return
+    const selected = !pagesOpen && activeTab === pending.tab && activeServer === pending.server
+    const allowed = selected && settingsLoaded && settings.agentsCanRun
+    if (allowed && activeSchema?.status === 'loading') return
+    pendingRun.current = null
+    if (allowed && activeSchema?.status === 'ready' && !responsesRef.current[activeTab.id]?.running) startCall(activeTab)
+  }, [pagesOpen, activeTab, activeServer, activeSchema, settingsLoaded, settings.agentsCanRun])
 
   const send = () => {
     if (!pagesOpen && activeTab) startCall(activeTab)
@@ -541,6 +561,7 @@ export function App() {
           updateUi({ pageId })
         }}
         onPreview={setPreviewId}
+        canRun={settingsLoaded && settings.agentsCanRun}
         onOpen={openTab}
         onDelete={deletePage}
         onSettings={() => setSettingsOpen({})}

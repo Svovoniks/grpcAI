@@ -87,18 +87,20 @@ The app must be running: the MCP server forwards each call to it over a socket i
 ### Reports with linked requests
 
 1. Pass `hidden: true` to `fill_query` or `run_query` for each new request in a test. Hidden requests ignore `focus`. Reusing an existing tab preserves its visibility.
-2. Use `link` for an inline preview or `open_link` to go straight to Requests. Both links appear under `opened` or `updated` for `fill_query`. Replace `TAB_ID` with the draft's ID when calling `create_page`.
+2. Use `link` to preview, `open_link` to open in Requests, or `run_link` to open and send in one click. All three links appear under `opened` or `updated` for `fill_query`. Replace `TAB_ID` with the draft's ID when calling `create_page`.
 
    ```json
    {
-     "title": "Payment retries",
-     "html": "<h1>Review the retry</h1><a href='grpcai://tabs/TAB_ID'>Preview</a> <a href='grpcai://requests/TAB_ID'>Open draft</a>"
+     "title": "Order checks",
+     "html": "<a href='grpcai://tabs/TAB_ID'>Preview</a> <a href='grpcai://requests/TAB_ID'>Open draft</a> <a href='grpcai://run/TAB_ID'>Run order lookup</a>"
    }
    ```
 
 3. Use `update_page` with the returned `page` ID and a new `html` or `title`. Creating a report opens it by default. Updates happen in the background. Set `focus` to override either default.
 
-Reports support self-contained HTML, inline CSS and embedded data images. The sandbox blocks scripts and network requests. Inspecting a link never sends the request. Each link points to the current tab contents, so use separate IDs to compare different runs.
+Reports support self-contained HTML, inline CSS and embedded data images. The sandbox blocks scripts and network requests. Opening a report, previewing a request or opening a draft never sends it. Each link points to the current tab contents, so use separate IDs to compare different runs.
+
+Label `run_link` anchors clearly. Clicking a ▶ link sends the current request immediately, including any edits since the report was created. Clicking again after the call finishes runs it again. If the call is still running, grpcAI shows it without starting a second call. With **Settings → Agents → Agents can run queries** off, ▶ links only open the request.
 
 grpcAI saves reports and completed responses for hidden, linked or agent-prepared requests in the local `workspace.json`, including response bodies and metadata. Treat this file as sensitive. With **Restore tabs on launch** off, linked requests reopen hidden. Closing a linked request also hides it. Deleting a page removes its hidden requests unless another page links to them. Visible tabs are kept. Unlinked hidden requests can be removed with `close_tab`.
 

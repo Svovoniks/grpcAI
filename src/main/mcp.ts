@@ -22,8 +22,10 @@ Typical flow:
 4. For a test report, create each request with hidden: true. Use link for an inline preview
    (<a href="grpcai://tabs/TAB_ID">Inspect</a>) or open_link to switch straight to Requests
    (<a href="grpcai://requests/TAB_ID">Open draft</a>). Neither sends the request.
-   Use fill_query for drafts the user will send. Call create_page with
-   a title and self-contained HTML. Use update_page with the page id to replace the report.
+   For one-click execution use run_link (<a href="grpcai://run/TAB_ID">Run check</a>).
+   Clearly label what clicking will send. Use fill_query to prepare the tab without running it first.
+   Run links open the current tab in Requests and send it on user click if agent runs are enabled.
+   Call create_page with a title and self-contained HTML. Use update_page to replace the report.
    Inline CSS is supported. Scripts and external resources are blocked.
 5. list_tabs and get_tab include hidden requests, their links and the latest responses.
    open_tab reveals an existing draft in Requests for manual sending. Only grpcAI sets run marks.
@@ -67,7 +69,7 @@ const queryProperties = {
 const page = { type: 'string', description: 'Page id from create_page or list_pages.' }
 const pageProperties = {
   title: { type: 'string', description: 'Report title in the Pages sidebar.' },
-  html: { type: 'string', description: 'Self-contained HTML with optional inline CSS. Use grpcai://tabs/TAB_ID for preview or grpcai://requests/TAB_ID to open in Requests without sending. Scripts and remote content are blocked.' },
+  html: { type: 'string', description: 'Self-contained HTML with optional inline CSS. Use grpcai://tabs/TAB_ID to preview, grpcai://requests/TAB_ID to open, or grpcai://run/TAB_ID to open and send on click. Clearly label run links. Scripts and remote content are blocked.' },
   focus: { type: 'boolean', description: 'Show this page. Defaults to true for creation and false for updates.' }
 }
 

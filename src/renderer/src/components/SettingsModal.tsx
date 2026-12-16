@@ -133,7 +133,7 @@ function sections(info: AppInfo | null): Section[] {
         {
           id: 'agentsCanRun',
           label: 'Agents can run queries',
-          desc: 'When off, agents can only fill in requests; you review and send them.',
+          desc: 'When off, agents can prepare requests and report links only open them. You choose when to send.',
           control: { type: 'switch', key: 'agentsCanRun' }
         },
         {
