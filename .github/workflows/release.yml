@@ -56,7 +56,8 @@ jobs:
       matrix:
         include:
           # Both Mac architectures build in one job so they share one latest-mac.yml.
-          - platform: macos-latest
+          # Avoid the macos-latest queue that repeatedly timed out before assignment.
+          - platform: macos-15
             args: --mac --arm64 --x64
           - platform: windows-latest
             args: --win --x64
@@ -69,7 +70,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # electron-builder downloads the target binaries itself.
+      - run: npm ci --ignore-scripts
 
       # Sign the macOS app with a fixed self-signed certificate. macOS installs an update only
       # when it is signed by the same certificate as the running app, so keep this one forever.

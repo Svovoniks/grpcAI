@@ -15,7 +15,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # Tests and bundling don't need the development Electron binary.
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
       - run: npx electron-vite build
