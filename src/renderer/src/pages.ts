@@ -19,6 +19,24 @@ export function linkedTabs(html: string): string[] {
   return [...ids]
 }
 
+// A phrase can span several text nodes when a report uses inline formatting.
+export function reportMatches(parts: string[], query: string) {
+  const matches: { start: number; startOffset: number; end: number; endOffset: number }[] = []
+  if (!query) return matches
+  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
+  let part = 0
+  let offset = 0
+  for (const match of parts.join('').matchAll(pattern)) {
+    const end = match.index + match[0].length
+    while (offset + parts[part].length <= match.index) offset += parts[part++].length
+    const start = part
+    const startOffset = match.index - offset
+    while (offset + parts[part].length < end) offset += parts[part++].length
+    matches.push({ start, startOffset, end: part, endOffset: end - offset })
+  }
+  return matches
+}
+
 export function isLinked(pages: AgentPage[], id: string): boolean {
   return pages.some((page) => page.tabIds.includes(id))
 }
@@ -30,6 +48,12 @@ export function ensureActiveTab(ws: Workspace, view: TabState['view'], index = 0
   if (next) return { ...ws, activeTabId: next.id }
   const tab = newTab(view)
   return { ...ws, tabs: [...ws.tabs, tab], activeTabId: tab.id }
+}
+
+export function adjacentTab(ws: Workspace, step: -1 | 1): TabState | undefined {
+  const visible = ws.tabs.filter((t) => !t.hidden)
+  const index = visible.findIndex((t) => t.id === ws.activeTabId)
+  if (visible.length > 1) return visible[(index + step + visible.length) % visible.length]
 }
 
 export function openRequest(ws: Workspace, id: string, action: OpenAction = 'open'): Workspace {

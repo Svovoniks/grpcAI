@@ -3,7 +3,7 @@ import type { AppInfo } from '@shared/settings'
 import type { AgentPage, AgentRequest, CallEvent, InboxCommand, ServerConfig, TabState, UiState, Workspace } from '@shared/types'
 import { CUSTOM_OPERATION } from '@shared/types'
 import { runTool, ToolError, type AgentContext } from './agent'
-import { closeRequest, ensureActiveTab, isLinked, openRequest, removePage, savedWorkspace, type OpenAction } from './pages'
+import { adjacentTab, closeRequest, ensureActiveTab, isLinked, openRequest, removePage, savedWorkspace, type OpenAction } from './pages'
 import { matchingResponse, prepareCall, requestKey } from './requests'
 import { Pages } from './components/Pages'
 import { RequestBar } from './components/RequestBar'
@@ -340,6 +340,12 @@ export function App() {
     updateWs(() => next)
   }
 
+  const switchTab = (step: -1 | 1) => {
+    if (!wsRef.current || dialog || settingsOpen || showUpdate) return
+    const tab = adjacentTab(wsRef.current, step)
+    if (tab) openTab(tab.id)
+  }
+
   const startCall = (tab: TabState): string | null => {
     if (tab.id === activeTab?.id) {
       const invalid = workspaceRef.current?.querySelector<HTMLTextAreaElement>('.request-pane textarea:invalid')
@@ -484,6 +490,7 @@ export function App() {
     send,
     cancel,
     openNewTab,
+    switchTab,
     closeActive: () => {},
     addServer: () => {},
     toggleSidebar,
@@ -497,6 +504,7 @@ export function App() {
     send,
     cancel,
     openNewTab,
+    switchTab,
     closeActive: () => {
       if (!pagesOpen && activeTab) closeTab(activeTab.id)
       else if (previewId) setPreviewId(undefined)
@@ -519,6 +527,8 @@ export function App() {
     () =>
       window.api.onMenuCommand((command) => {
         if (command === 'new-tab') actions.current.openNewTab()
+        else if (command === 'previous-tab') actions.current.switchTab(-1)
+        else if (command === 'next-tab') actions.current.switchTab(1)
         else if (command === 'close-tab') actions.current.closeActive()
         else if (command === 'add-server') actions.current.addServer()
         else if (command === 'toggle-sidebar') actions.current.toggleSidebar()

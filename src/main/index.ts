@@ -47,6 +47,13 @@ function createWindow(): BrowserWindow {
     }
   })
   win.once('ready-to-show', () => win.show())
+  // Use physical keys even when focus is in an editor or a report iframe.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || !input.control || input.alt || input.meta) return
+    if (input.code !== 'Comma' && input.code !== 'Period') return
+    event.preventDefault()
+    win.webContents.send('menu:command', input.code === 'Comma' ? 'previous-tab' : 'next-tab')
+  })
   win.webContents.on('will-frame-navigate', (event) => {
     if (!event.isMainFrame && event.url !== 'about:srcdoc') event.preventDefault()
   })
@@ -66,7 +73,7 @@ function sendMenuCommand(command: string): void {
 function buildMenu(): void {
   const settingsItem: MenuItemConstructorOptions = {
     label: 'Settings…',
-    accelerator: 'CmdOrCtrl+,',
+    accelerator: isMac ? 'Cmd+,' : 'Ctrl+Alt+,',
     click: () => sendMenuCommand('open-settings')
   }
   const updatesItem: MenuItemConstructorOptions = { label: 'Check for Updates…', click: () => sendMenuCommand('check-updates') }

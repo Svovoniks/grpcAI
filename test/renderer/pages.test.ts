@@ -3,7 +3,7 @@ import type { AgentPage, ResponseState, Workspace } from '../../src/shared/types
 import { DEFAULT_SETTINGS } from '../../src/shared/settings'
 import { runTool, type AgentContext } from '../../src/renderer/src/agent'
 import { newTab } from '../../src/renderer/src/model'
-import { closeRequest, ensureActiveTab, openRequest, removePage, savedWorkspace, tabLink } from '../../src/renderer/src/pages'
+import { adjacentTab, closeRequest, ensureActiveTab, openRequest, removePage, reportMatches, savedWorkspace, tabLink } from '../../src/renderer/src/pages'
 
 const manual = newTab()
 const hidden = { ...newTab(), hidden: true }
@@ -16,6 +16,19 @@ const ws: Workspace = {
   activeTabId: manual.id,
   pages: [page]
 }
+
+describe('report search', () => {
+  it('finds literal text across inline formatting and within a single node', () => {
+    expect(reportMatches(['ok ', '[Fa', 'il]', ' [fail]'], '[fail]')).toEqual([
+      { start: 1, startOffset: 0, end: 2, endOffset: 3 },
+      { start: 3, startOffset: 1, end: 3, endOffset: 7 }
+    ])
+  })
+
+  it('ignores an empty query', () => {
+    expect(reportMatches(['ok'], '')).toEqual([])
+  })
+})
 
 describe('report requests', () => {
   it.each(['fill_query', 'run_query'])('%s creates a link without taking focus', async (tool) => {
@@ -86,6 +99,15 @@ describe('report requests', () => {
     expect(tabLink('grpcai://requests/id?run=true')).toBeUndefined()
     expect(tabLink('grpcai://run/id?body=changed')).toBeUndefined()
     expect(tabLink('grpcai://run/')).toBeUndefined()
+  })
+
+  it('cycles through visible tabs in display order, skipping hidden requests', () => {
+    const last = newTab()
+    const workspace = { ...ws, tabs: [...ws.tabs, last] }
+    expect(adjacentTab(workspace, 1)).toBe(kept)
+    expect(adjacentTab(workspace, -1)).toBe(last)
+    expect(adjacentTab({ ...workspace, activeTabId: last.id }, 1)).toBe(manual)
+    expect(adjacentTab({ ...ws, tabs: [manual, hidden] }, -1)).toBeUndefined()
   })
 
   it('keeps linked requests accessible when closing the last visible tab', () => {

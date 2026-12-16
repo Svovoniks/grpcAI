@@ -6,6 +6,7 @@ import { methodKey, serverLabel, tabTitle, type Move, type SchemaState } from '.
 import { tabLink, type OpenAction } from '../pages'
 import { prepareCall } from '../requests'
 import { JsonView } from './JsonView'
+import { ReportFind } from './ReportFind'
 import { RunMark } from './RunMark'
 import { ResponsePane } from './ResponsePane'
 
@@ -40,12 +41,15 @@ const reportHead = `<!doctype html>
   table { width: 100%; border-collapse: collapse }
   td, th { text-align: left; padding: 8px; border-bottom: 1px solid var(--line) }
   pre { overflow: auto }
+  ::highlight(matches) { background-color: #ffe580; color: #242424 }
+  ::highlight(current) { background-color: #ff9933; color: #171717 }
 </style>`
 
 function Report({ page, onPreview, onOpen, onRunLinks }: Pick<Props, 'onPreview' | 'onOpen'> & {
   page: AgentPage
   onRunLinks: (present: boolean) => void
 }) {
+  const [doc, setDoc] = useState<Document>()
   const scroller = useRef<Element | null>(null)
   useLayoutEffect(() => () => {
     const el = scroller.current
@@ -54,31 +58,35 @@ function Report({ page, onPreview, onOpen, onRunLinks }: Pick<Props, 'onPreview'
 
   // Same-origin access lets the parent handle links while the sandbox disables scripts.
   return (
-    <iframe
-      className="report"
-      title={page.title}
-      sandbox="allow-same-origin"
-      srcDoc={reportHead + page.html}
-      onLoad={(event) => {
-        const doc = event.currentTarget.contentDocument
-        if (!doc) return
-        scroller.current = doc.scrollingElement
-        const position = reportPositions.get(page)
-        if (position) scroller.current?.scrollTo({ ...position, behavior: 'instant' })
-        const links = doc.querySelectorAll('a[href],area[href]')
-        onRunLinks([...links].some((link) => tabLink(link.getAttribute('href'))?.action === 'run'))
-        doc.addEventListener('auxclick', (e) => e.preventDefault())
-        doc.addEventListener('click', (e) => {
-          const link = (e.target as Element).closest('a,area')
-          if (!link) return
-          e.preventDefault()
-          const target = tabLink(link.getAttribute('href'))
-          if (!target || (target.action === 'run' && !e.isTrusted)) return
-          if (target.action === 'preview') onPreview(target.id)
-          else onOpen(target.id, target.action)
-        })
-      }}
-    />
+    <>
+      {doc && <ReportFind doc={doc} />}
+      <iframe
+        className="report"
+        title={page.title}
+        sandbox="allow-same-origin"
+        srcDoc={reportHead + page.html}
+        onLoad={(event) => {
+          const doc = event.currentTarget.contentDocument
+          if (!doc) return
+          setDoc(doc)
+          scroller.current = doc.scrollingElement
+          const position = reportPositions.get(page)
+          if (position) scroller.current?.scrollTo({ ...position, behavior: 'instant' })
+          const links = doc.querySelectorAll('a[href],area[href]')
+          onRunLinks([...links].some((link) => tabLink(link.getAttribute('href'))?.action === 'run'))
+          doc.addEventListener('auxclick', (e) => e.preventDefault())
+          doc.addEventListener('click', (e) => {
+            const link = (e.target as Element).closest('a,area')
+            if (!link) return
+            e.preventDefault()
+            const target = tabLink(link.getAttribute('href'))
+            if (!target || (target.action === 'run' && !e.isTrusted)) return
+            if (target.action === 'preview') onPreview(target.id)
+            else onOpen(target.id, target.action)
+          })
+        }}
+      />
+    </>
   )
 }
 

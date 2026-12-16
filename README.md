@@ -120,11 +120,13 @@ Use `fill_query` for a draft you want the user to send. The user can click **Sen
 | --- | --- |
 | ⌘↵ | Send |
 | ⌘T | New tab |
+| Ctrl+, or Ctrl+. | Switch to the previous or next visible request tab. Uses the physical < and > keys on a US keyboard, with or without Shift. |
 | ⌘W | Close tab |
 | ⌘⇧N | Add server |
 | ⌘P | Find a method |
+| Ctrl+F or ⌘F | Find text in the current report. Enter and Shift+Enter move between matches. Esc closes search. |
 | ⌘B | Show or hide the sidebar |
-| ⌘, | Settings |
+| ⌘, on macOS or Ctrl+Alt+, on Windows and Linux | Settings |
 | ⌘-click a server | Open it in a new tab |
 | Drag a request tab or a page in the sidebar | Reorder it |
 | Double click a tab | Rename it |

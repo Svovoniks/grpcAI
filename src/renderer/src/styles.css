@@ -1794,6 +1794,22 @@ textarea.input {
   flex: none;
 }
 
+.report-find {
+  justify-content: flex-end;
+  background: var(--panel);
+  gap: 6px;
+}
+
+.report-find .input {
+  max-width: 280px;
+}
+
+.report-find [role='status'] {
+  min-width: 72px;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .request-preview {
   display: flex;
   flex-direction: column;
