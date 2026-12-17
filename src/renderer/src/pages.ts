@@ -1,7 +1,7 @@
 import type { AgentPage, ResponseState, TabState, Workspace } from '@shared/types'
 import { isAgentRequest, newTab } from './model'
 
-export type OpenAction = 'open' | 'keep' | 'run'
+export type OpenAction = 'open' | 'keep' | 'run' | 'background'
 
 export function tabLink(href: string | null): { id: string; action: 'preview' | 'open' | 'run' } | undefined {
   const match = href?.match(/^grpcai:\/\/(tabs|requests|run)\/([a-zA-Z0-9_-]+)$/)
@@ -57,9 +57,11 @@ export function adjacentTab(ws: Workspace, step: -1 | 1): TabState | undefined {
 }
 
 export function openRequest(ws: Workspace, id: string, action: OpenAction = 'open'): Workspace {
+  const tabs = ws.tabs.map((t) => (t.id === id && t.hidden ? { ...t, hidden: false } : t))
+  if (action === 'background') return { ...ws, tabs }
   return {
     ...ws,
-    tabs: ws.tabs.map((t) => (t.id === id && t.hidden ? { ...t, hidden: false } : t)),
+    tabs,
     activeTabId: id,
     ui: { ...ws.ui, pagesOpen: action === 'keep' }
   }

@@ -84,7 +84,8 @@ function Report({ page, onPreview, onOpen, onRunLinks, onField }: Pick<Props, 'o
             e.preventDefault()
             const target = tabLink(link.getAttribute('href'))
             if (!target || (target.action === 'run' && !e.isTrusted)) return
-            if (target.action === 'preview') onPreview(target.id)
+            if (e.metaKey || e.ctrlKey) onOpen(target.id, 'background')
+            else if (target.action === 'preview') onPreview(target.id)
             else onOpen(target.id, target.action)
           })
         }}

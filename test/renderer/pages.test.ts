@@ -93,6 +93,14 @@ describe('report requests', () => {
     expect(openRequest(opened, hidden.id, 'run')).toEqual(opened)
   })
 
+  it('opens a linked draft in the background without changing the report or active tab', () => {
+    const opened = openRequest({ ...ws, ui: { pagesOpen: true, pageId: page.id } }, hidden.id, 'background')
+    expect(opened.activeTabId).toBe(manual.id)
+    expect(opened.ui).toEqual({ pagesOpen: true, pageId: page.id })
+    expect(opened.tabs).toEqual([manual, { ...hidden, hidden: false }, kept])
+    expect(openRequest(opened, hidden.id, 'background')).toEqual(opened)
+  })
+
   it('only accepts direct internal request links', () => {
     expect(tabLink('https://example.com/grpcai://tabs/id')).toBeUndefined()
     expect(tabLink('grpcai://tabs/id/send')).toBeUndefined()

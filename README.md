@@ -128,6 +128,7 @@ Use `fill_query` for a draft you want the user to send. The user can click **Sen
 | ⌘B | Show or hide the sidebar |
 | ⌘, on macOS or Ctrl+Alt+, on Windows and Linux | Settings |
 | ⌘-click a server | Open it in a new tab |
+| ⌘-click or Ctrl-click a request link in Pages | Open the request in a background tab without sending it, even for ▶ links |
 | Drag a request tab or a page in the sidebar | Reorder it |
 | Double click a tab | Rename it |
 
